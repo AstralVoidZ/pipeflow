@@ -1,0 +1,20 @@
+{% if events %}
+<details open>
+  <summary>All events ({{ events|length }})</summary>
+  {% for ev in events %}
+  <div class="event-row">
+    <span class="ts"><code>{{ ev.timestamp }}</code></span>
+    <span class="type">{{ ev.type.value }}</span>
+    {% if ev.stage_id %}<span class="badge">stage={{ ev.stage_id }}</span>{% endif %}
+    {% if ev.action %}<span class="badge">action={{ ev.action }}</span>{% endif %}
+    {% if ev.from_state and ev.to_state %}
+      <span>{{ ev.from_state }} → {{ ev.to_state }}</span>
+    {% endif %}
+    {% if ev.key %}<span class="badge">key={{ ev.key }}</span>{% endif %}
+    {% if ev.reasoning %}<em>{{ ev.reasoning }}</em>{% endif %}
+  </div>
+  {% endfor %}
+</details>
+{% else %}
+<div class="placeholder">No events recorded.</div>
+{% endif %}

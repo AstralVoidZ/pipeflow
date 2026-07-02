@@ -1,0 +1,16 @@
+# example_task.yaml — 最小化 pipeflow task 定义
+# 这是一个参考示例，展示 pipeline YAML 的结构和必填字段。
+# 更完整的示例见 tests/e2e/wire/research-dev-health-tool.yaml
+
+name: example-code-review
+stages:
+  - name: lint
+    expected_reports:
+      decision: 1
+  - name: test
+    expected_reports:
+      metric_report: 1
+      reflection: 1
+metadata:
+  iteration: 1
+  description: "Example: code review with lint and test stages"

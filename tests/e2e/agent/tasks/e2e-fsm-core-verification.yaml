@@ -1,0 +1,123 @@
+# Agent E2E 测试: FSM 状态机核心验证
+# 覆盖 D1 (状态锚定) + D3 (异常恢复)
+# 场景: 验证 5×5 FSM 状态转换的正确性、幂等性、重试机制
+
+name: e2e-fsm-core-verification
+stages:
+  - name: setup-clean-state
+    prompt: |
+      Create a new pipeline named "fsm-verification" with 3 stages:
+      - stage-1 (ordinal 0): "Initialize environment"
+      - stage-2 (ordinal 1): "Run core logic"
+      - stage-3 (ordinal 2): "Validate output"
+
+      After creation, call pipeflow_get_snapshot to verify the pipeline is in 'init' state.
+      Record the pipeline_id for subsequent stages.
+    expected_reports:
+      decision: 1  # Verify initial state decision
+
+  - name: verify-pending-start
+    prompt: |
+      Using the pipeline_id from stage-1:
+      1. Advance stage-1 with action=start
+      2. Verify via pipeflow_get_state that stage-1 is now 'running'
+      3. Verify via pipeflow_history that a 'transition' event was recorded with action=start
+
+      This verifies TC-D1.1a: Legal state transition (pending→running).
+    expected_reports:
+      decision: 1
+
+  - name: verify-idempotent-complete
+    prompt: |
+      Using the same pipeline_id:
+      1. Advance stage-1 with action=complete (idempotent call - current state IS running)
+      2. Verify via pipeflow_get_state that stage-1 is still 'succeeded'
+      3. Call pipeflow_stage_advance again with action=complete (double-complete)
+      4. Verify no error is raised - this confirms TC-D1.3a (idempotency)
+
+      Expected: Both calls succeed, state remains 'succeeded'.
+    expected_reports:
+      decision: 1
+
+  - name: verify-cross-stage-ordinal
+    prompt: |
+      Test cross-stage ordinal enforcement:
+      1. Try to advance stage-3 (ordinal=2) with action=start
+         Expected: Should FAIL because stage-2 (ordinal=1) is still 'pending'
+
+      2. Advance stage-2 with action=start, then action=complete
+      3. Now advance stage-3 with action=start
+         Expected: Should SUCCEED because all preceding stages are terminal
+
+      This verifies TC-D1.1d and TC-D1.1e.
+    expected_reports:
+      reflection: 1  # Reflection on the blocking behavior
+
+  - name: verify-retry-mechanism
+    prompt: |
+      Test retry counter with max_retries=2:
+      1. Create a new pipeline "retry-test" with stage "build" (max_retries=2)
+      2. Advance stage to running
+      3. Fail it (action=fail) - retry counter = 1
+      4. Retry it (action=retry) - goes back to running
+      5. Fail again - retry counter = 2
+      6. Try retry again - EXPECTED: Should FAIL (max_retries exceeded)
+      7. Verify retry counter is preserved via pipeflow_history
+
+      This verifies TC-D3.1a, TC-D3.1b.
+    expected_reports:
+      reflection: 1
+      metric_report: 1  # Record retry count
+
+  - name: verify-reset-audit
+    prompt: |
+      Test reset behavior (append-only audit):
+      1. Use the pipeline from stage-5 (retry-test)
+      2. Advance stage to running, add some result
+      3. Call pipeflow_reset
+      4. Verify via pipeflow_get_snapshot:
+         - stage state = 'pending' (cleared)
+         - result = null (cleared)
+         - error = null (cleared)
+         - BUT annotations from earlier steps are PRESERVED
+         - BUT reports are PRESERVED
+      5. Verify via pipeflow_history that a 'reset' event was APPENDED (not prepended)
+
+      This verifies TC-D3.2a through TC-D3.2f.
+    expected_reports:
+      decision: 1
+
+  - name: verify-iteration-monotonicity
+    prompt: |
+      Test iteration monotonicity:
+      1. Create pipeline "iter-test" with iteration=1, run="run-001"
+      2. Try to create another pipeline "iter-test-2" with iteration=1, run="run-001"
+         Expected: Should FAIL with IterationConflictError
+      3. Create pipeline "iter-test-3" with iteration=2, run="run-001"
+         Expected: Should SUCCEED
+      4. Verify reports submitted to iter-test-3 have iteration_num=2
+
+      This verifies TC-D3.3a through TC-D3.3e.
+    expected_reports:
+      decision: 1
+
+  - name: snapshot-observability
+    prompt: |
+      Final verification - create a comprehensive snapshot test:
+      1. Create pipeline "snapshot-test" with 2 stages, add annotations, submit reports
+      2. Call pipeflow_get_snapshot and verify it contains:
+         - pipeline.metadata (iteration, run, time_budget_seconds)
+         - pipeline.state (derived)
+         - all stages with their states
+         - all annotations (as summary, without data payload per INVARIANT 6)
+         - all reports grouped by type
+         - complete event log
+
+      This verifies TC-D2.4a through TC-D2.4d.
+    expected_reports:
+      iteration_summary: 1
+
+metadata:
+  iteration: 1
+  run: e2e-fsm-core-verification
+  description: "Agent E2E test for FSM state machine core verification"

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reflection",
+  "description": "Post-stage reflection: topic, insights, and follow-up action items. v3.2 §3.7.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["topic", "insights", "action_items"],
+  "properties": {
+    "topic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "insights": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "action_items": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

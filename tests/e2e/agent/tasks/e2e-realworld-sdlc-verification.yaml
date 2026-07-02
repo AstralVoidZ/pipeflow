@@ -1,0 +1,203 @@
+# Agent E2E 测试: 真实工况 - 软件开发完整周期
+# 覆盖: 端到端全流程 + 所有维度综合验证
+# 场景: 模拟真实软件开发团队的完整工作流
+
+name: e2e-realworld-sdlc-verification
+stages:
+  - name: sprint-planning
+    prompt: |
+      You are the sprint planning agent for a software development team.
+      Create a pipeline "sprint-001" representing a complete sprint cycle:
+
+      Create 6 stages representing the sprint:
+      1. requirements (ordinal 0) - Analyze and finalize requirements
+      2. design (ordinal 1) - System design and architecture
+      3. implementation (ordinal 2, max_retries: 2) - Code implementation
+      4. testing (ordinal 3) - Unit and integration testing
+      5. deployment (ordinal 4) - Deploy to staging/production
+      6. retrospective (ordinal 5) - Sprint retrospective and documentation
+
+      Submit a decision for requirements:
+      - choice: "Feature A + Feature B in sprint"
+      - rationale: "Both have clear acceptance criteria"
+      - alternatives: ["Feature A only", "Feature B only", "Feature C instead"]
+
+      Record pipeline_id.
+    expected_reports:
+      decision: 1
+
+  - name: design-phase
+    prompt: |
+      Design phase execution:
+      1. Advance requirements stage to complete
+      2. Advance design stage to running
+
+      Submit architectural decision:
+      - choice: "REST API with GraphQL federation layer"
+      - rationale: "Team familiarity with REST, GraphQL for flexible querying"
+      - alternatives: ["gRPC only", "Pure GraphQL", "REST only"]
+
+      Complete the design stage.
+
+      Submit design metrics:
+      - name: "architecture_diagrams_count"
+        value: 5
+      - name: "design_review_cycles"
+        value: 2
+    expected_reports:
+      decision: 1
+      metric_report: 2
+
+  - name: implementation-with-failure
+    prompt: |
+      Implementation with realistic failure scenario:
+      1. Advance implementation stage to running
+
+      First implementation attempt - intentionally fail:
+      - Advance with action=fail
+      - error: "Circular dependency detected between module A and B"
+
+      Submit reflection on failure:
+      - topic: "Dependency architecture failure"
+      - insights: [
+          "Microservice boundaries were unclear",
+          "Shared utilities created tight coupling",
+          "Need better dependency graph analysis"
+        ]
+      - action_items: [
+          "Refactor to use interface abstractions",
+          "Add dependency graph CI check",
+          "Document module boundaries"
+        ]
+
+      Retry implementation (first retry):
+      - action=retry
+      - Advance with action=fail (different error)
+      - error: "API response time exceeds SLO (500ms > 200ms target)"
+
+      Submit second reflection.
+
+      Retry implementation (second retry, final):
+      - action=retry
+      - This time provide result with fixed implementation
+      - Advance with action=complete
+      - result: {"modules_reorganized": true, "api_response_time_ms": 150, "tests_passed": 47}
+
+      Verify retry counter via history: should show 2 retries.
+
+      This is the KEY test for TC-D3.1a through TC-D3.1e.
+    expected_reports:
+      reflection: 2
+      metric_report: 1
+
+  - name: testing-phase
+    prompt: |
+      Testing phase:
+      1. Advance testing stage to running
+
+      Submit test coverage metrics:
+      - name: "unit_test_coverage_percent"
+        value: 85.5
+      - name: "integration_test_count"
+        value: 23
+      - name: "security_scan_findings"
+        value: 2
+
+      Submit a decision on test gate:
+      - choice: "Proceed to deployment"
+      - rationale: "Coverage above 80% threshold, all critical tests pass"
+      - alternatives: ["Block for 90% coverage", "Partial deployment"]
+
+      Complete the testing stage.
+    expected_reports:
+      decision: 1
+      metric_report: 3
+
+  - name: deployment-phase
+    prompt: |
+      Deployment phase:
+      1. Advance deployment stage to running
+
+      Submit deployment metrics:
+      - name: "deployment_duration_seconds"
+        value: 180
+      - name: "rollback_count"
+        value: 0
+
+      Submit deliverable:
+      - name: "sprint-001-production-deployment"
+      - artifact_path: "deployments/sprint-001/v1.2.3/deployment.yaml"
+      - description: "Kubernetes deployment for sprint 001 features"
+
+      Complete the deployment stage.
+
+      Verify via snapshot that the pipeline is now in completed state.
+    expected_reports:
+      metric_report: 2
+      deliverable: 1
+
+  - name: retrospective
+    prompt: |
+      Sprint retrospective:
+      1. Advance retrospective stage to running
+
+      Submit comprehensive reflection:
+      - topic: "Sprint 001 Retrospective"
+      - insights: [
+          "Implementation retry scenario taught us about modular design",
+          "GraphQL federation adds complexity but enables flexibility",
+          "Test coverage gating prevented production issues",
+          "Deployment pipeline automation saved ~30 min per deploy"
+        ]
+      - action_items: [
+          "Add dependency complexity check to CI",
+          "Document GraphQL schema conventions",
+          "Set up canary deployment for next sprint"
+        ]
+
+      Submit iteration_summary:
+      - iteration_num: (use 1)
+      - outcome: "improved"
+      - summary: |
+          Sprint 001 completed successfully. Key learnings:
+          - 2 retries needed in implementation (max_retries=2, used 2)
+          - Test coverage at 85.5% exceeded 80% target
+          - Zero rollback deployments
+          - Team velocity improved from previous sprint
+
+      Complete the retrospective stage.
+      Verify pipeline is now 'completed' (all stages terminal).
+    expected_reports:
+      reflection: 1
+      iteration_summary: 1
+
+  - name: final-verification
+    prompt: |
+      Final end-to-end verification:
+      1. Call pipeflow_get_snapshot on the completed pipeline
+      2. Verify all expected components:
+         - Pipeline state: completed
+         - All 6 stages in terminal state (succeeded or skipped)
+         - Total retry count for implementation stage: 2
+         - Reports by type:
+           * decision: 3 (requirements + design + test gate)
+           * metric_report: 8 (2+1+3+2 from all stages)
+           * reflection: 3 (2 from implementation + 1 retrospective)
+           * deliverable: 1
+           * iteration_summary: 1
+
+      3. Export to dashboard
+      4. Verify HTML contains all 7 sections with correct data
+
+      5. Call pipeflow_history to verify complete event stream:
+         - Should see: create, 6×(start+complete or start+fail+retry+complete), 6×report, reset(0), ...
+         - Event count should match all operations
+
+      This is the comprehensive end-to-end verification.
+    expected_reports:
+      iteration_summary: 1
+
+metadata:
+  iteration: 1
+  run: e2e-realworld-sdlc-verification
+  description: "Complete real-world SDLC simulation with failure and recovery"

@@ -1,0 +1,24 @@
+{% if iteration_groups %}
+<table>
+  <thead>
+    <tr>
+      <th>iteration</th>
+      <th>metric_name</th>
+      <th>value</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for it in iteration_groups %}
+    {% for m in it.metric_reports %}
+    <tr>
+      <td>{{ it.iteration_num if it.iteration_num is not none else "—" }}</td>
+      <td><code>{{ m.payload.name }}</code></td>
+      <td><strong>{{ m.payload.value }}</strong></td>
+    </tr>
+    {% endfor %}
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="placeholder">No metric reports for iteration comparison.</div>
+{% endif %}

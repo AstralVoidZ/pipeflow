@@ -1,0 +1,34 @@
+<h3>Stages ({{ stages|length }})</h3>
+{% if stages %}
+<table>
+  <thead>
+    <tr>
+      <th>stage_id</th>
+      <th>name</th>
+      <th>state</th>
+      <th>ordinal</th>
+      <th>max_retries</th>
+      <th>time_status</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for s in stages %}
+    <tr>
+      <td><code>{{ s.stage_id }}</code></td>
+      <td>{{ s.name }}</td>
+      <td><span class="badge">{{ s.state }}</span></td>
+      <td>{{ s.ordinal }}</td>
+      <td>{{ s.max_retries }}</td>
+      <td>{{ s.time_status }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="placeholder">No stages defined.</div>
+{% endif %}
+
+{% if metadata %}
+<h3>Metadata</h3>
+<pre>{{ metadata_json }}</pre>
+{% endif %}

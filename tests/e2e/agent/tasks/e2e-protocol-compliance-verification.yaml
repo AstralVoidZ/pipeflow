@@ -1,0 +1,174 @@
+# Agent E2E 测试: 协议合规验证
+# 覆盖 D4 (协议合规) + D6.1 (导出完整性)
+# 场景: JSON-RPC契约、错误信封、工具注解、分页、导出
+
+name: e2e-protocol-compliance-verification
+stages:
+  - name: verify-tool-registration
+    prompt: |
+      Verify all 16 MCP tools are registered:
+      1. Call pipeflow_health to verify the server is running
+         Expected: Response contains uptime, tool count
+
+      2. Create a pipeline "protocol-test" with 1 stage
+      3. List all tools by attempting to call each:
+         Declaration: pipeflow_create, pipeflow_stage_append
+         State: pipeflow_stage_advance, pipeflow_get_state, pipeflow_get_snapshot
+         Query: pipeflow_list, pipeflow_history
+         Annotation: pipeflow_annotation_upsert, pipeflow_annotation_list, pipeflow_annotation_get
+         Lifecycle: pipeflow_reset, pipeflow_delete
+         Dashboard: pipeflow_report_submit, pipeflow_report_list, pipeflow_report_export
+         Health: pipeflow_health
+
+      4. Verify exactly 16 tools are accessible
+
+      This verifies TC-D4.3a, TC-D4.3e.
+    expected_reports:
+      decision: 1
+
+  - name: verify-yaml-parsing
+    prompt: |
+      Test YAML pipeline specification parsing:
+      1. Create a pipeline using YAML format (yaml_spec parameter):
+         name: yaml-test-pipeline
+         stages:
+           - name: validate-yaml
+             prompt: "Test prompt"
+             expected_reports:
+               decision: 1
+         metadata:
+           iteration: 1
+           run: yaml-test
+
+      2. Verify pipeline was created correctly
+      3. Try invalid YAML (missing 'name' field) - should fail with YAMLSpecError
+      4. Try YAML with empty stages list - should fail
+      5. Try YAML with invalid result_schema JSON - should fail
+
+      This verifies TC-D6.2a through TC-D6.2f.
+    expected_reports:
+      decision: 1
+
+  - name: verify-cursor-pagination
+    prompt: |
+      Test cursor-based pagination:
+      1. Create pipeline "pagination-test" with 1 stage
+      2. Advance stage through all states (pending→running→succeeded)
+         Each transition generates an event
+      3. Submit 3 reports (decision, metric, reflection)
+         Each report generates a report event
+
+      4. Call pipeflow_history with limit=2
+         Expected: Returns 2 events, has next_cursor
+      5. Call pipeflow_history with limit=2 and cursor=next_cursor
+         Expected: Returns next 2 events
+      6. Continue until all events retrieved
+
+      7. Test cursor tampering: use a corrupted cursor
+         Expected: Should return InvalidCursor error
+
+      This verifies TC-D4.4a through TC-D4.4e.
+    expected_reports:
+      reflection: 1
+
+  - name: verify-schema-validation
+    prompt: |
+      Test result_schema validation:
+      1. Create pipeline "schema-test" with stage that has result_schema:
+         name: "validate-input"
+         result_schema:
+           type: object
+           properties:
+             status: {type: string, enum: [ok, error]}
+             count: {type: integer, minimum: 0}
+           required: [status]
+
+      2. Try to advance stage with valid result:
+         result: {"status": "ok", "count": 42}
+         Expected: Success
+
+      3. Try to advance stage (need to reset first) with INVALID result:
+         result: {"status": "unknown", "count": -1}
+         Expected: Should REJECT (schema validation failure)
+
+      This verifies TC-D6.2c, TC-D6.2d.
+    expected_reports:
+      decision: 1
+
+  - name: verify-idempotent-tools
+    prompt: |
+      Test idempotent tool behavior:
+      1. Create pipeline "idempotent-test" with 2 stages
+      2. Test idempotency:
+         - Advance stage-1 to running, complete it
+         - Advance stage-1 again with action=complete (idempotent, should succeed)
+         - Advance stage-1 with action=start (illegal, should fail - cannot start succeeded)
+
+      3. Test annotation upsert idempotency:
+         - Upsert annotation with key="decision", data={...}
+         - Upsert again with same key, different data
+         - Verify annotation_id remains the same, data updated
+
+      4. Test delete idempotency:
+         - Delete pipeline
+         - Delete same pipeline again
+         - Both should succeed (idempotent)
+
+      This verifies TC-D1.3a through TC-D1.3d.
+    expected_reports:
+      decision: 1
+
+  - name: verify-error-envelope
+    prompt: |
+      Test JSON-RPC error response format:
+      1. Call pipeflow_stage_advance with non-existent pipeline_id
+         Expected: JSON-RPC error with code, message, category
+
+      2. Call pipeflow_get_state with invalid stage_id
+         Expected: JSON-RPC error
+
+      3. For each error, verify:
+         - Response is valid JSON-RPC 2.0 error object
+         - Has "code" (integer), "message" (string), "category" (string)
+         - Does NOT have file paths, SQL fragments, stack traces
+         - Category distinguishes: pipeline vs stage vs validation
+
+      4. Test a schema validation error (invalid report payload)
+         Expected: Category=validation, clear message about what failed
+
+      This verifies TC-D4.2a through TC-D4.2e.
+    expected_reports:
+      decision: 1
+
+  - name: comprehensive-export
+    prompt: |
+      Final comprehensive export test:
+      1. Create pipeline "comprehensive-test" with multiple stages
+      2. Execute complete workflow:
+         - stage-1: decision (architecture choice)
+         - stage-2: metric (build metrics), reflection
+         - stage-3: decision (implementation choice), metric
+         - stage-4: deliverable
+
+      3. Export to HTML dashboard
+      4. Parse the HTML and verify:
+         - Contains pipeline_overview section
+         - Contains decision_chain section (2 decisions)
+         - Contains reflection_trace section (1 reflection)
+         - Contains metric_analysis section (2 metrics)
+         - Contains deliverables section (1 deliverable)
+         - Contains events_stream section
+         - HTML is self-contained (no external CSS/JS)
+
+      5. Verify artifact_path security:
+         - Try to export to path outside EXPORT_DIR
+         - Expected: SecurityError
+
+      This verifies TC-D6.1a through TC-D6.1f.
+    expected_reports:
+      iteration_summary: 1
+
+metadata:
+  iteration: 1
+  run: e2e-protocol-compliance-verification
+  description: "Agent E2E test for MCP protocol compliance"

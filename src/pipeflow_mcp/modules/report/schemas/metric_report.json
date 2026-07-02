@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "metric_report",
+  "description": "Quantitative metrics from a stage. NB: report_type is `metric_report` (with `_report` suffix) per v3.2 §3.7.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "value", "iteration"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "value": {
+      "type": "number"
+    },
+    "iteration": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

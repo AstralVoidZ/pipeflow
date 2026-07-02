@@ -1,0 +1,61 @@
+# Python 编译产物
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# 测试与覆盖率
+.coverage*
+htmlcov/
+coverage.xml
+junit/
+
+# 构建产物
+*.egg-info/
+dist/
+build/
+release/
+
+# 虚拟环境与工具缓存
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# IDE 与编辑器
+.idea/
+.vscode/
+.opencode/
+.claude/
+
+# 环境变量与日志
+.env*
+!.env.example
+*.log
+
+# 操作系统
+.DS_Store
+Thumbs.db
+
+# SQLite 数据库（运行时产物，不应入库）
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# 误用 --db-path CLI 参数产生的同名空文件
+# （python -m pipeflow_mcp --db-path 在 shell 引号错误时可能生成该文件）
+--db-path
+
+# 项目内部 — 对话式开发的中间推理产物，不入版本控制
+# - openspec/      结构化设计文档（中间推理，非交付物）
+# - CLAUDE.md      助手上下文（由 /init skill 自动生成）
+# - AGENTS.md      智能体指令上下文（工具输出，非源码）
+openspec/
+AGENTS.md
+CLAUDE.md
+
+# 测试产物
+tests/e2e/agent/results/
+tests/e2e/agent/.opencode/

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "iteration_summary",
+  "description": "End-of-iteration summary: which iteration, the outcome direction, and a prose summary. v3.2 §3.7.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["iteration_num", "outcome", "summary"],
+  "properties": {
+    "iteration_num": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["improved", "regressed", "unchanged"]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

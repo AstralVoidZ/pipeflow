@@ -1,0 +1,26 @@
+{% if metrics %}
+<table>
+  <thead>
+    <tr>
+      <th>created_at</th>
+      <th>iteration</th>
+      <th>stage</th>
+      <th>metric_name</th>
+      <th>value</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for m in metrics %}
+    <tr>
+      <td><code>{{ m.created_at }}</code></td>
+      <td>{{ m.iteration_num if m.iteration_num is not none else "—" }}</td>
+      <td><code>{{ m.stage_id or "—" }}</code></td>
+      <td><code>{{ m.payload.name }}</code></td>
+      <td><strong>{{ m.payload.value }}</strong></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="placeholder">No metric reports submitted.</div>
+{% endif %}

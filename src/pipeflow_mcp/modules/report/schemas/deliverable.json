@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "deliverable",
+  "description": "A produced artifact: name, on-disk path, and human description. v3.2 §3.7. artifact_path rejected at submit time if it contains `..` (path-traversal); full EXPORT_DIR whitelist enforced at export time (B2 defer).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "artifact_path", "description"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "artifact_path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!.*\\.\\.).+$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

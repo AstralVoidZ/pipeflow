@@ -1,0 +1,79 @@
+# Example pipeflow yaml — self-referential research-dev task
+#
+# Scenario (mirrors spark/PR-2026-A001 实现状态.md §下一阶段演进 轴 A P0):
+#   "给 pipeflow-mcp 加一个 pipeflow_health 工具 + 优雅关闭"
+#   5-stage research-dev workflow that exercises the full v3.2 FSM path
+#   (start / complete / fail / retry / skip / reset) and all 5 report types
+#   at their natural submission nodes (v3.2 §11.2 提交时机地图).
+#
+# Used by:
+#   - tests/integration/test_v322_workflow_e2e.py  (MCP-stdio e2e harness)
+#   - manual runs via opencode (see examples/README.md §opencode)
+#
+# v3.2 contract points covered:
+#   - metadata.iteration          (E11 — iteration lives on pipeline, not stage)
+#   - metadata.time_budget_seconds + run_started_at  (E12 — pipeline-level budget)
+#   - metadata.run                (§6.14 iteration-monotonicity key)
+#   - expected_reports: dict[str,int]  (E13 — advisory, NOT enforced)
+#   - 5 report_types at §11.2 nodes:
+#       decision        → during/after start (forward-looking)
+#       reflection      → after complete/fail (backward-looking)
+#       metric_report   → around complete (stage output)
+#       deliverable     → at complete (terminal artifact)
+#       iteration_summary → before creating next iteration (cross-pipeline)
+
+name: add-health-tool
+metadata:
+  iteration: 1
+  run: research-dev-001
+  # time_budget_seconds intentionally omitted here so the e2e harness
+  # never sees a stale-budget assertion. Production runs should set
+  # both `time_budget_seconds` AND `run_started_at` (v3.2 §6.7).
+
+stages:
+  - name: 调研现有健康检查缺口
+    prompt: |
+      审查 pipeflow-mcp 当前无 health/liveness 探针的现状。
+      完成后 pipeflow_report_submit(report_type=decision) 记录
+      "是否新增 pipeflow_health 工具"的选型与替代方案。
+    expected_reports:
+      decision: 1
+
+  - name: 设计 health 工具签名与 lifespan 接入
+    prompt: |
+      设计 pipeflow_health 返回结构 + FastMCP lifespan 管理 DB 生命周期。
+      start 后 pipeflow_report_submit(decision) 记录签名决策；
+      complete 前 pipeflow_report_submit(reflection) 记录设计取舍。
+    expected_reports:
+      decision: 1
+      reflection: 1
+
+  - name: 实现 health 工具与信号处理
+    prompt: |
+      实现 pipeflow_health + SIGTERM 优雅关闭 + _shutting_down flag。
+      complete 前：
+        1. pipeflow_report_submit(metric_report) 提交实现指标（工具数 15→16）
+        2. pipeflow_report_submit(deliverable) 登记代码产物路径
+    expected_reports:
+      metric_report: 1
+      deliverable: 1
+
+  - name: 验证含失败-重试-跳过场景
+    prompt: |
+      验证 health 工具。本 stage 会演示 v3.2 失败路径：
+      先 fail（模拟测试失败）→ retry → 若仍失败则 skip 解除后续阻塞。
+      complete/fail 后 pipeflow_report_submit(reflection) 记录验证教训。
+    expected_reports:
+      metric_report: 1
+      reflection: 1
+    max_retries: 2  # 允许 2 次重试（v3.2 §6.4）
+
+  - name: 交付与迭代总结
+    prompt: |
+      交付 health 工具 + iteration_summary。
+      complete 时 pipeflow_report_submit(deliverable) 登记最终产物；
+      pipeline 完成后、创建下一轮前 pipeflow_report_submit(iteration_summary)
+      提交本轮总结（iteration_num 自动继承自 metadata.iteration=1）。
+    expected_reports:
+      deliverable: 1
+      iteration_summary: 1

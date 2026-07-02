@@ -1,0 +1,107 @@
+[project]
+name = "pipeflow-mcp"
+version = "1.0.0"
+description = "Pipeline MCP Server — state anchoring + dashboard for long-running agent tasks"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "AstralVoidZ" },
+]
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "pipeline",
+    "state-machine",
+    "fsm",
+    "agent",
+    "dashboard",
+    "sqlite",
+    "audit-log",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: System :: Monitoring",
+    "Typing :: Typed",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "mcp[cli]>=1.27,<2",
+    "transitions>=0.9.0,<2",
+    "jsonschema>=4.0,<5",
+    "pyyaml>=6.0,<7",
+    "pydantic>=2.6,<3",
+    "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov",
+    "pytest-asyncio",
+    "ruff",
+    "mypy>=1.0",
+    "types-PyYAML",
+    "types-jsonschema",
+    "commitizen>=3,<4",
+    "build>=1.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/AstralVoidZ/pipeflow-mcp"
+Repository = "https://github.com/AstralVoidZ/pipeflow-mcp"
+Issues = "https://github.com/AstralVoidZ/pipeflow-mcp/issues"
+Changelog = "https://github.com/AstralVoidZ/pipeflow-mcp/blob/master/CHANGELOG.md"
+
+[project.scripts]
+pipeflow-mcp = "pipeflow_mcp.__main__:run"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pipeflow_mcp"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+asyncio_mode = "auto"
+
+[tool.coverage.report]
+fail_under = 85
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "pragma: no cover",
+    "@abstractmethod",
+]
+
+[tool.commitizen]
+name = "cz_conventional_commits"
+tag_format = "v$version"
+version_files = ["pyproject.toml:version"]

@@ -1,0 +1,29 @@
+# Task: 补充 config.py 单元测试
+#
+# 单一 stage：分析 config.py 的缺失覆盖路径 → 写测试 → 验证通过
+# 覆盖 report 类型：decision, deliverable
+
+name: coverage-config
+metadata:
+  iteration: 1
+  run: agent-test-001
+stages:
+  - name: write-config-tests
+    prompt: |
+      阅读 src/pipeflow_mcp/config.py，理解所有公开函数的行为：
+      - db_path() — 返回 PIPEFLOW_DB_PATH 或默认值 ~/.pipeflow_mcp/state.db
+      - export_dir() — 返回 PIPEFLOW_EXPORT_DIR 或默认值 ~/.pipeflow_mcp/exports
+      - log_level() — 返回 PIPEFLOW_LOG_LEVEL 或默认值 INFO
+      - log_format() — 返回 PIPEFLOW_LOG_FORMAT 或默认值 text
+      - configure_logging() — 配置 stderr logger（支持 json/text 两种格式）
+
+      创建一个新测试文件 tests/unit/test_config.py，为以上每个函数编写至少 1 个测试：
+      - 测试默认值路径
+      - 测试环境变量覆盖路径（用 monkeypatch.setenv）
+      - 测试 configure_logging 在 PIPEFLOW_LOG_FORMAT=json 时使用 JsonFormatter
+
+      运行 pytest tests/unit/test_config.py -v 确认全部通过。
+    expected_reports:
+      decision: 1
+      metric_report: 1
+      deliverable: 1

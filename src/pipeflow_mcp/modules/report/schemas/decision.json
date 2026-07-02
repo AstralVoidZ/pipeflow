@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "decision",
+  "description": "A single decision point: the chosen option, the rationale, and the alternatives that were considered. v3.2 §3.7.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["choice", "rationale", "alternatives"],
+  "properties": {
+    "choice": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

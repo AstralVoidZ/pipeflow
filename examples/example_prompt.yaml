@@ -1,0 +1,15 @@
+# example_prompt.yaml — Agent 驱动 prompt 模板
+# 这是一个给 LLM agent 的 prompt 模板，引导其使用 pipeflow-intro
+# 创建 task.yaml 并通过 pipeflow 执行工作流。
+#
+# 使用方法：将下面的 goal 替换成你的目标，发给具备 pipeflow-intro 的 agent
+
+goal: "Review the codebase for unused imports and fix them"
+
+instructions:
+  - "Use pipeflow-intro to plan this task"
+  - "Create a task.yaml with stages for: (1) scan for violations, (2) fix each file, (3) verify"
+  - "For each stage, set appropriate expected_reports"
+  - "Use pipeflow_task to execute the pipeline"
+  - "Submit decision, metric_report, and deliverable reports as each stage completes"
+  - "After the pipeline completes, submit an iteration_summary"

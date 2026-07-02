@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ pipeline.name }} — pipeflow-mcp dashboard</title>
+<style>
+  :root {
+    --fg: #1f2933;
+    --muted: #5b6675;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --border: #e3e8ef;
+    --accent: #2c6cb0;
+    --success: #2e8b57;
+    --warn: #b8860b;
+    --danger: #b03060;
+    --code-bg: #f1f4f8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: var(--fg);
+    background: var(--bg);
+    margin: 0;
+    padding: 2rem;
+    line-height: 1.5;
+  }
+  main { max-width: 1100px; margin: 0 auto; }
+  header.masthead {
+    border-bottom: 2px solid var(--accent);
+    margin-bottom: 2rem;
+    padding-bottom: 1rem;
+  }
+  header.masthead h1 { margin: 0 0 .25rem 0; }
+  header.masthead .meta { color: var(--muted); font-size: .9rem; }
+  section.card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1.5rem;
+  }
+  section.card > h2 {
+    margin-top: 0;
+    color: var(--accent);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: .5rem;
+  }
+  table { width: 100%; border-collapse: collapse; margin: .5rem 0; }
+  th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid var(--border); }
+  th { background: var(--code-bg); font-weight: 600; }
+  .badge {
+    display: inline-block;
+    padding: .15rem .55rem;
+    border-radius: 12px;
+    font-size: .8rem;
+    font-weight: 500;
+    background: var(--code-bg);
+    color: var(--muted);
+  }
+  .badge.success { background: #e6f4ec; color: var(--success); }
+  .badge.warn { background: #fff4dc; color: var(--warn); }
+  .badge.danger { background: #fce6ee; color: var(--danger); }
+  .placeholder { color: var(--muted); font-style: italic; padding: .5rem 0; }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: .75rem 1rem;
+    overflow-x: auto;
+    font-size: .85rem;
+  }
+  details { margin: .5rem 0; }
+  details > summary { cursor: pointer; font-weight: 600; padding: .35rem 0; }
+  .event-row { display: flex; gap: 1rem; align-items: baseline; padding: .25rem 0; border-bottom: 1px dotted var(--border); }
+  .event-row .ts { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; min-width: 18ch; }
+  .event-row .type { font-weight: 600; min-width: 10ch; }
+  footer.foot { text-align: center; color: var(--muted); font-size: .8rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <h1>{{ pipeline.name }}</h1>
+    <div class="meta">
+      pipeline_id=<code>{{ pipeline.pipeline_id }}</code>
+      &middot; state=<span class="badge">{{ pipeline.state }}</span>
+      &middot; exported_at=<code>{{ exported_at }}</code>
+      {% if pipeline.created_at %}&middot; created_at=<code>{{ pipeline.created_at }}</code>{% endif %}
+    </div>
+  </header>
+
+  {% for section in sections %}
+    <section class="card">
+      <h2>{{ section.title }}</h2>
+      {{ section.body|safe }}
+    </section>
+  {% endfor %}
+
+  <footer class="foot">
+    pipeflow-mcp dashboard export &middot; {{ report_count }} report(s) &middot; {{ event_count }} event(s)
+  </footer>
+</main>
+</body>
+</html>

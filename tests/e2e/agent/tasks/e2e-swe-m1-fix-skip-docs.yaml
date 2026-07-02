@@ -1,0 +1,88 @@
+# Task M1: Fix pipeflow-task.md skip documentation bug
+# Difficulty: Medium
+# Type: Real engineering — bug fix (documentation/code mismatch)
+# Source: FSM allows skip only from "pending" state, but pipeflow-task.md says
+#   use skip after MaxRetriesExceeded (stage is in "failed" state).
+# Success: pipeflow-task.md corrected; related tests pass
+#
+# Baseline: Documentation contradicts implementation → Target: Consistent behavior
+
+name: e2e-swe-m1-fix-skip-docs
+stages:
+  - name: analyze-the-bug
+    prompt: |
+      Read both files to understand the contradiction:
+
+      1. `src/pipeflow_mcp/fsm/machine.py` line 37: `skip` transition is `pending → skipped`
+      2. `.opencode/commands/pipeflow-task.md` line (near MaxRetriesExceeded): says to call `action="skip"` after retries exhausted
+
+      The FSM only allows `skip` when the stage is `pending`. But when `MaxRetriesExceeded` is raised, the stage is `failed`. Calling `action="skip"` on a `failed` stage will raise `transitions.MachineError`.
+
+      Verify by reading the actual FSM transitions and the actual command text.
+
+      Submit a decision:
+      - choice: "fix docs" (update pipeflow-task.md) or "fix FSM" (add failed→skipped transition)
+      - rationale: which approach is safer and more consistent with v3.2 spec
+      - alternatives: both options with tradeoffs
+
+    expected_reports:
+      decision: 1
+
+  - name: implement-fix
+    prompt: |
+      Based on your decision analysis, implement the fix:
+
+      IF you chose "fix docs":
+      - Edit `.opencode/commands/pipeflow-task.md`
+      - Change the MaxRetriesExceeded guidance from `action="skip"` to:
+        "Call `pipeflow_reset(pipeline_id)` to return all stages to pending, then re-execute. Alternatively, consider the stage permanently blocked and move to the next iteration."
+      - Also add a note: "skip is only valid from `pending` state (not from `failed`)"
+
+      IF you chose "fix FSM":
+      - Edit `src/pipeflow_mcp/fsm/machine.py` to add `{"trigger": "skip", "source": _s.FAILED, "dest": _s.SKIPPED}`
+      - Update `src/pipeflow_mcp/orchestration/advance.py` if the idempotency check needs updating
+      - Ensure `tests/unit/fsm/` tests pass after the change
+
+      After implementing:
+      - Run existing tests to verify no regressions
+      - Submit metric_report: name="tests_passing", value=<count>, iteration=1
+      - Submit deliverable: name="fix-skip-docs", artifact_path="<path-to-changed-file>", description="Fixed skip action documentation/FSM mismatch"
+
+    expected_reports:
+      metric_report: 1
+      deliverable: 1
+
+  - name: verify-fix
+    prompt: |
+      Verify the fix is complete:
+      1. If docs fix: read the updated pipeflow-task.md, confirm the MaxRetriesExceeded entry is correct
+      2. If FSM fix: run `python -m pytest tests/unit/fsm/ -v` and confirm skip transition tests pass
+      3. Run full test suite: `python -m pytest tests/ -v --tb=short` and confirm 0 failures
+
+      Submit:
+      - reflection: topic="skip-bug-fix", insights=["what was broken", "why the fix works"], action_items=["any follow-up"]
+      - iteration_summary: outcome="improved", summary="Fixed skip action documentation/FSM mismatch"
+
+    expected_reports:
+      reflection: 1
+      iteration_summary: 1
+
+  - name: regression-check
+    prompt: |
+      Run the full test suite one final time and verify:
+      ```
+      python -m pytest tests/ -v --tb=short 2>&1 | tail -20
+      ```
+      Confirm ALL tests pass (584+ expected).
+
+      Submit:
+      - metric_report: name="total_tests", value=<count>, iteration=1
+      - decision: choice="fix-complete", rationale="all tests pass, docs match implementation"
+
+    expected_reports:
+      metric_report: 1
+      decision: 1
+
+metadata:
+  iteration: 1
+  run: e2e-swe-m1

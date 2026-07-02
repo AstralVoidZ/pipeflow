@@ -1,0 +1,38 @@
+{% if decisions %}
+<table>
+  <thead>
+    <tr>
+      <th>created_at</th>
+      <th>iteration</th>
+      <th>stage</th>
+      <th>choice</th>
+      <th>rationale</th>
+      <th>alternatives</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in decisions %}
+    <tr>
+      <td><code>{{ r.created_at }}</code></td>
+      <td>{{ r.iteration_num if r.iteration_num is not none else "—" }}</td>
+      <td><code>{{ r.stage_id or "—" }}</code></td>
+      <td>{{ r.payload.choice }}</td>
+      <td>{{ r.payload.rationale }}</td>
+      <td>
+        {% if r.payload.alternatives %}
+          <ul>
+          {% for alt in r.payload.alternatives %}
+            <li>{{ alt }}</li>
+          {% endfor %}
+          </ul>
+        {% else %}
+          —
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="placeholder">No decision reports submitted.</div>
+{% endif %}

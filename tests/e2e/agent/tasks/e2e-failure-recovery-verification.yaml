@@ -1,0 +1,127 @@
+# Agent E2E 测试: 多智能体与故障恢复验证
+# 覆盖 D3 (异常恢复) + D5 (多智能体安全)
+# 场景: 重试、reset、并发安全、错误恢复
+
+name: e2e-failure-recovery-verification
+stages:
+  - name: setup-recovery-test
+    prompt: |
+      Create a new pipeline named "failure-recovery-test" with 5 stages:
+      - stage-1: "build" (max_retries: 2, expected_reports: reflection:1)
+      - stage-2: "test" (expected_reports: metric_report:1)
+      - stage-3: "deploy" (expected_reports: decision:1)
+      - stage-4: "monitor" (expected_reports: reflection:1)
+      - stage-5: "cleanup" (expected_reports: deliverable:1)
+
+      Record the pipeline_id for subsequent stages.
+    expected_reports:
+      decision: 1
+
+  - name: simulate-build-failure
+    prompt: |
+      Simulate a realistic build failure scenario:
+      1. Advance stage-1 (build) to running
+      2. Simulate failure: advance with action=fail, error="Dependency resolution failed: package xyz not found"
+      3. Verify via pipeflow_get_state that stage-1 is now 'failed'
+      4. Verify via pipeflow_history that a 'transition' event with action=fail was recorded
+
+      This is the starting point for recovery testing.
+    expected_reports:
+      reflection: 1
+
+  - name: first-retry-attempt
+    prompt: |
+      First retry attempt:
+      1. Submit reflection before retry:
+         - topic: "Build failure analysis"
+         - insights: ["Missing dependency was added to requirements.txt locally but not committed"]
+         - action_items: ["Run pip-compile", "Verify lock file"]
+
+      2. Call pipeflow_stage_advance with action=retry
+      3. Verify via pipeflow_get_state that stage-1 is back to 'running'
+      4. Check retry counter: should be 1 now
+
+      This verifies TC-D3.1b, TC-D3.1c.
+    expected_reports:
+      reflection: 1
+
+  - name: second-failure-and-retry
+    prompt: |
+      Second failure (simulating another issue after fix):
+      1. Advance with action=fail, error="Type error: cannot find attribute 'foo' on module 'bar'"
+      2. This is retry counter = 2
+      3. Retry again (action=retry) - should still work (counter=2, max_retries=2)
+      4. Now advance with action=complete (success this time)
+      5. Verify retry counter via history: should show 2 retry events
+
+      This verifies TC-D3.1a.
+    expected_reports:
+      reflection: 1
+
+  - name: max-retries-exceeded
+    prompt: |
+      Test max_retries boundary:
+      1. Create a NEW pipeline "retry-boundary-test" with stage "probe" (max_retries=1)
+      2. Advance stage to running
+      3. Fail it (retry counter = 1, max_retries = 1)
+      4. Try to retry - EXPECTED: Should FAIL with FSMError or similar
+      5. Verify the stage remains 'failed'
+      6. Submit reflection about the persistent failure
+
+      This verifies TC-D3.1a: retry counter strictly limits attempts.
+    expected_reports:
+      reflection: 1
+
+  - name: annotation-preservation-on-reset
+    prompt: |
+      Critical test: annotations must survive reset:
+      1. Use the "failure-recovery-test" pipeline from stage-1
+      2. Upsert annotation on stage-1:
+         - key: "architecture_decision"
+         - data: {"choice": "Use async processing", "reason": "High throughput requirement"}
+         - reasoning: "Based on performance analysis"
+
+      3. Reset the pipeline (all stages back to pending)
+      4. Verify via pipeflow_annotation_list that the annotation STILL EXISTS
+      5. Verify via pipeflow_get_snapshot that reports STILL EXIST
+
+      This verifies TC-D3.2b, TC-D3.2c: reset preserves annotations and reports.
+    expected_reports:
+      decision: 1
+
+  - name: multi-agent-safety
+    prompt: |
+      Simulate multi-agent concurrent access:
+      1. Create pipeline "concurrent-test" with 2 independent stages
+      2. Advance both stages to running (simulating two agents working in parallel)
+      3. Advance stage-1 to complete
+      4. Advance stage-2 to complete
+      5. Verify final state is correct (both completed)
+      6. Verify history shows events in correct order
+
+      Note: True concurrent write safety is tested at wire layer.
+      This tests logical independence of stage operations.
+
+      This verifies TC-D5.2a, TC-D5.2b.
+    expected_reports:
+      decision: 1
+
+  - name: error-sanitization
+    prompt: |
+      Verify error messages don't leak internals:
+      1. Try to advance non-existent pipeline: pipeflow_stage_advance(pipeline_id="fake-id", ...)
+      2. Try to advance non-existent stage: pipeflow_stage_advance(stage_id="fake-stage", ...)
+      3. For each error, verify:
+         - Error response uses JSON-RPC error envelope
+         - Error message contains NO file paths, no SQL fragments
+         - Error message is user-friendly: "Pipeline 'fake-id' not found"
+         - Category is clearly indicated (pipeline, stage, validation)
+
+      This verifies TC-D4.2a through TC-D4.2e: error sanitization.
+    expected_reports:
+      decision: 1
+
+metadata:
+  iteration: 1
+  run: e2e-failure-recovery-verification
+  description: "Agent E2E test for failure recovery and multi-agent safety"

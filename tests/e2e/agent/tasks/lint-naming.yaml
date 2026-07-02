@@ -1,0 +1,59 @@
+# Task: 启用 ruff N 命名规则并修复
+#
+# 4 个 stage：调研 → 启用规则 → 修复违规 → 验证全部通过
+# Stage 3 有 max_retries（lint fix 可能需要多次迭代）
+# 覆盖 FSM 路径：正常 complete + fail→retry→complete
+
+name: lint-naming
+metadata:
+  iteration: 1
+  run: agent-test-003
+stages:
+  - name: research-naming-violations
+    prompt: |
+      运行 ruff check --select N --statistics src/pipeflow_mcp/ 统计当前 N（pep8-naming）规则违规数量。
+      阅读 ruff N 规则文档（https://docs.astral.sh/ruff/rules/#pep8-naming-n），理解各类违规的含义。
+      记录违规数量和建议的修复策略为 decision report。
+    expected_reports:
+      decision: 1
+
+  - name: enable-n-rule
+    prompt: |
+      修改 pyproject.toml，在 [tool.ruff.lint] 的 select 列表中添加 "N"：
+      select = ["E", "F", "W", "I", "UP", "B", "SIM", "N"]
+      运行 ruff check --select N --statistics src/pipeflow_mcp/ 确认规则已生效。
+      记录当前违规数量。
+    expected_reports:
+      metric_report: 1
+
+  - name: fix-naming-violations
+    prompt: |
+      修复 src/pipeflow_mcp/ 下所有 N 规则违规。常见违规类型：
+      - N806: 变量名应大写（常量）→ 改名为大写
+      - N802: 函数名应小写 → 改名为 snake_case
+      - N803: 参数名应小写 → 改名为 snake_case
+      - N999: 文件名应 snake_case → 重命名文件（如需要）
+
+      每修复一批后运行 ruff check --select N src/pipeflow_mcp/ 确认减少。
+      如果无法修复（例如需要保持 API 兼容性），添加 # noqa: <rule> 注释。
+      如果 ruff check 通过，运行 pytest 确认没有破坏任何测试。
+
+      如果 stage_advance(action="complete") 失败（StageResultInvalid），
+      分析错误信息，修复后 retry。
+    expected_reports:
+      metric_report: 1
+      reflection: 1
+    max_retries: 3
+
+  - name: verify-all-checks-pass
+    prompt: |
+      运行所有质量检查确认全部通过：
+      - ruff check src/pipeflow_mcp/ tests/
+      - mypy src/pipeflow_mcp/
+      - pytest tests/ -q
+      如果有任何失败，回到 stage 3（fix-naming-violations）重新修复。
+      提交 deliverable 报告列出修复的文件和违规数量变化。
+      提交 iteration_summary 记录本轮迭代的完成状态。
+    expected_reports:
+      deliverable: 1
+      iteration_summary: 1

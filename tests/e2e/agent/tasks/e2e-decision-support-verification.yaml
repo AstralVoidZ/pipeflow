@@ -1,0 +1,137 @@
+# Agent E2E 测试: 决策支撑体系验证
+# 覆盖 D2 (决策支撑) + D6.2 (Schema 验证)
+# 场景: 验证 5 种报告类型、决策链、反思记录、可观测性
+
+name: e2e-decision-support-verification
+stages:
+  - name: setup-test-pipeline
+    prompt: |
+      Create a new pipeline named "decision-support-test" with 4 stages:
+      - stage-1: "Plan architecture" (expected_reports: decision:1)
+      - stage-2: "Implement feature" (expected_reports: metric_report:2, reflection:1)
+      - stage-3: "Review code" (expected_reports: decision:1, reflection:1)
+      - stage-4: "Deploy" (expected_reports: deliverable:1, iteration_summary:1)
+
+      After creation, record the pipeline_id.
+    expected_reports:
+      decision: 1
+
+  - name: submit-decision-reports
+    prompt: |
+      For stage-1 (Plan architecture):
+      1. Advance to running
+      2. Submit a decision report with:
+         - choice: "Use microservices architecture"
+         - rationale: "Better scalability for expected load"
+         - alternatives: ["monolith", "serverless", "microservices"]
+
+      3. Also submit a decision with:
+         - choice: "PostgreSQL for primary database"
+         - rationale: "ACID compliance needed for financial data"
+         - alternatives: ["MongoDB", "PostgreSQL", "DynamoDB"]
+
+      4. Advance stage-1 to complete
+      5. Verify via pipeflow_report_list that both decisions are recorded
+
+      This verifies TC-D2.1a, TC-D2.2a, TC-D2.2b.
+    expected_reports:
+      decision: 2
+
+  - name: submit-metric-reports
+    prompt: |
+      For stage-2 (Implement feature):
+      1. Advance to running
+      2. Submit metric_report with:
+         - name: "build_time_seconds"
+         - value: 45.2
+         - (iteration will be auto-injected)
+
+      3. Submit another metric_report with:
+         - name: "test_coverage_percent"
+         - value: 87.5
+
+      4. Advance stage-2 to complete
+      5. Verify metric_reports are accessible via pipeflow_report_list
+
+      This verifies TC-D2.1a, TC-D2.4c.
+    expected_reports:
+      metric_report: 2
+
+  - name: submit-reflection
+    prompt: |
+      For stage-2 (after complete), simulate a reflection on the implementation:
+      1. Submit reflection report with:
+         - topic: "Implementation lessons learned"
+         - insights: [
+             "Microservices communication overhead was underestimated",
+             "PostgreSQL connection pooling is critical",
+             "Test coverage target of 80% is achievable"
+           ]
+         - action_items: [
+             "Add connection pool configuration",
+             "Increase test coverage to 90%",
+             "Document API contracts"
+           ]
+
+      2. Advance stage-3 (Review code) to running, then complete
+
+      3. Submit decision for stage-3:
+         - choice: "Approve with minor fixes"
+         - rationale: "Code quality is good, minor nits found"
+         - alternatives: ["Approve", "Request major changes", "Reject"]
+
+      4. Advance stage-3 to complete
+
+      This verifies TC-D2.1a, TC-D2.3a, TC-D2.3b.
+    expected_reports:
+      reflection: 1
+      decision: 1
+
+  - name: submit-deliverable
+    prompt: |
+      For stage-4 (Deploy):
+      1. Advance to running
+      2. Submit deliverable report with:
+         - name: "production-deployment"
+         - artifact_path: "deployments/v1.0.0/deployment.yaml"
+         - description: "Kubernetes deployment manifest for production"
+
+      3. Also test security validation:
+         - Try to submit deliverable with artifact_path="../etc/passwd"
+         - Expected: Should REJECT with security error (TC-D2.1d)
+
+      4. Advance stage-4 to complete
+      5. Submit iteration_summary:
+         - iteration_num: (auto or explicit 1)
+         - outcome: "improved"
+         - summary: "Successfully deployed v1.0.0 with all quality gates passed"
+
+      This verifies TC-D2.1a, TC-D2.1d, TC-D2.4c.
+    expected_reports:
+      deliverable: 1
+      iteration_summary: 1
+
+  - name: verify-dashboard-export
+    prompt: |
+      Final verification - export and analyze the dashboard:
+      1. Call pipeflow_report_export with output_path pointing to a temp location
+      2. Read the exported HTML
+      3. Verify all 7 sections are present:
+         - pipeline_overview
+         - decision_chain (should show 3 decisions)
+         - reflection_trace (should show 1 reflection)
+         - iteration_compare (should show metrics grouped by iteration)
+         - metric_analysis (should show 2 metric_reports)
+         - deliverables (should show 1 deliverable)
+         - events_stream (should show all transitions and reports)
+
+      4. Verify the HTML is self-contained (no external dependencies)
+
+      This verifies TC-D6.1a through TC-D6.1f, TC-D2.4d.
+    expected_reports:
+      iteration_summary: 1
+
+metadata:
+  iteration: 1
+  run: e2e-decision-support-verification
+  description: "Agent E2E test for decision support system"

@@ -1,0 +1,51 @@
+# Task: 补充模型数据类验证测试
+#
+# 3 个 stage：为 annotation / report / stage 三个模型的 __post_init__ 验证编写测试
+# 覆盖全部 5 种 report_type
+
+name: coverage-models
+metadata:
+  iteration: 1
+  run: agent-test-002
+stages:
+  - name: test-annotation-model
+    prompt: |
+      阅读 src/pipeflow_mcp/models/annotation.py，理解 Annotation 和 AnnotationSummary 的 __post_init__ 验证逻辑。
+      创建 tests/unit/models/test_annotation.py，为以下场景编写测试：
+      - annotation_id 缺失或非法
+      - key 为空字符串
+      - 正常构造成功
+      运行 pytest tests/unit/models/test_annotation.py -v 确认通过。
+    expected_reports:
+      decision: 1
+      deliverable: 1
+
+  - name: test-report-model
+    prompt: |
+      阅读 src/pipeflow_mcp/models/report.py，理解 Report 和 ReportInput 的 __post_init__ 验证逻辑。
+      创建 tests/unit/models/test_report.py，为以下场景编写测试：
+      - report_type 非法值
+      - payload 缺失
+      - iteration_num 为负数
+      - 正常构造成功
+      运行 pytest tests/unit/models/test_report.py -v 确认通过。
+    expected_reports:
+      decision: 1
+      deliverable: 1
+
+  - name: test-stage-model
+    prompt: |
+      阅读 src/pipeflow_mcp/models/stage.py，理解 Stage 和 StageInput 的 __post_init__ 验证逻辑。
+      创建 tests/unit/models/test_stage.py，为以下场景编写测试：
+      - name 为空
+      - max_retries 为负数
+      - expected_reports 不是 dict
+      - 正常构造成功（含默认值）
+      运行 pytest tests/unit/models/test_stage.py -v 确认通过。
+
+      提交 reflection 报告总结三个模型的测试覆盖情况。
+      提交 iteration_summary 记录本轮迭代的完成状态。
+    expected_reports:
+      deliverable: 1
+      reflection: 1
+      iteration_summary: 1

@@ -1,0 +1,42 @@
+{% if reflections %}
+<table>
+  <thead>
+    <tr>
+      <th>created_at</th>
+      <th>iteration</th>
+      <th>topic</th>
+      <th>insights</th>
+      <th>action_items</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in reflections %}
+    <tr>
+      <td><code>{{ r.created_at }}</code></td>
+      <td>{{ r.iteration_num if r.iteration_num is not none else "—" }}</td>
+      <td>{{ r.payload.topic }}</td>
+      <td>
+        {% if r.payload.insights %}
+          <ul>
+          {% for insight in r.payload.insights %}
+            <li>{{ insight }}</li>
+          {% endfor %}
+          </ul>
+        {% else %}—{% endif %}
+      </td>
+      <td>
+        {% if r.payload.action_items %}
+          <ul>
+          {% for item in r.payload.action_items %}
+            <li>{{ item }}</li>
+          {% endfor %}
+          </ul>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="placeholder">No reflection reports submitted.</div>
+{% endif %}

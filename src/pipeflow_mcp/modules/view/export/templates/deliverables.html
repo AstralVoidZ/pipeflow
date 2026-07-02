@@ -1,0 +1,28 @@
+{% if deliverables %}
+<table>
+  <thead>
+    <tr>
+      <th>created_at</th>
+      <th>iteration</th>
+      <th>stage</th>
+      <th>name</th>
+      <th>artifact_path</th>
+      <th>description</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for d in deliverables %}
+    <tr>
+      <td><code>{{ d.created_at }}</code></td>
+      <td>{{ d.iteration_num if d.iteration_num is not none else "—" }}</td>
+      <td><code>{{ d.stage_id or "—" }}</code></td>
+      <td>{{ d.payload.name }}</td>
+      <td><code>{{ d.payload.artifact_path }}</code></td>
+      <td>{{ d.payload.description }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="placeholder">No deliverable reports submitted.</div>
+{% endif %}

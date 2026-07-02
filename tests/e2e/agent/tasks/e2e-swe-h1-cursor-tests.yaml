@@ -1,0 +1,136 @@
+# Task H1: Write comprehensive unit tests for pagination/cursor.py
+# Difficulty: Hard
+# Type: Real engineering — security-critical test coverage
+# Source: cursor.py (147 lines) handles opaque cursor encode/decode with
+#   cryptographic fingerprinting for tamper detection. 0 direct unit tests.
+# Success: 10+ tests covering encode, decode, fingerprint, tamper detection
+#
+# Baseline: 0 tests, 0% coverage → Target: 10+ tests, >90% coverage
+
+name: e2e-swe-h1-cursor-tests
+stages:
+  - name: analyze-cursor-code
+    prompt: |
+      Read `src/pipeflow_mcp/pagination/cursor.py` (147 lines). Understand:
+      - `encode_cursor(last_id, filter_dict)` — base64-urlsafe encoding with fingerprint
+      - `decode_cursor(cursor)` — decoding with tamper detection, raises InvalidCursor
+      - `filter_fingerprint(filter_dict)` — SHA256-based deterministic fingerprint
+      - `assert_fingerprint_matches(cursor, filter_dict)` — validates cursor against current filter
+      - `EMPTY_FINGERPRINT = "00000000"` — sentinel for empty filters
+      - `_canonical_json(d)` — stable JSON serialization (sort_keys)
+      - `_parse_last_id(part)` — dispatches int vs str wire format
+
+      Key security invariants:
+      - Cursor is opaque base64 — clients cannot parse it
+      - Fingerprint embedded in cursor prevents filter-reuse attacks
+      - Decoder raises InvalidCursor on: bad base64, missing separator, control chars
+      - Error messages MUST NOT echo the malformed cursor
+
+      Submit a decision:
+      - choice: what test categories are needed (encode, decode, fingerprint, tamper, edge cases)
+      - rationale: which edge cases for each category
+      - alternatives: any alternative testing strategies
+
+    expected_reports:
+      decision: 1
+
+  - name: write-encode-tests
+    prompt: |
+      Create `tests/unit/pagination/__init__.py` (empty if not already created).
+      Add to or create `tests/unit/pagination/test_cursor.py`.
+
+      Write tests for `encode_cursor`:
+      1. Encode with int last_id → produces valid base64 string
+      2. Encode with str last_id (e.g., pipeline_id) → produces valid base64
+      3. Encode with None filter_dict → uses EMPTY_FINGERPRINT
+      4. Encode with {} filter_dict → same as None (both EMPTY_FINGERPRINT)
+      5. Encode with non-empty filter_dict → fingerprint changes with filter content
+      6. Same (last_id, filter) produces deterministic output
+      7. Different last_ids produce different cursors
+
+      Run: `python -m pytest tests/unit/pagination/test_cursor.py -v -k "encode"` and verify all pass.
+
+      Submit metric_report: name="encode_tests", value=<count>, iteration=1
+
+    expected_reports:
+      metric_report: 1
+
+  - name: write-decode-tests
+    prompt: |
+      Add to `tests/unit/pagination/test_cursor.py`:
+
+      Write tests for `decode_cursor`:
+      1. Round-trip: encode then decode → same last_id and fingerprint
+      2. Decode with int last_id → returns int type
+      3. Decode with str last_id → returns str type
+      4. Invalid base64 string → raises InvalidCursor
+      5. Empty string → raises InvalidCursor
+      6. Cursor missing "|" separator → raises InvalidCursor
+      7. Cursor with control characters → raises InvalidCursor
+      8. Malformed base64 (wrong padding) → raises InvalidCursor
+
+      Run: `python -m pytest tests/unit/pagination/test_cursor.py -v -k "decode"` and verify all pass.
+
+      Submit metric_report: name="decode_tests", value=<count>, iteration=1
+
+    expected_reports:
+      metric_report: 1
+
+  - name: write-fingerprint-tests
+    prompt: |
+      Add to `tests/unit/pagination/test_cursor.py`:
+
+      Write tests for `filter_fingerprint` and `assert_fingerprint_matches`:
+      1. filter_fingerprint(None) returns EMPTY_FINGERPRINT ("00000000")
+      2. filter_fingerprint({}) returns EMPTY_FINGERPRINT
+      3. filter_fingerprint({"a": 1}) returns 8-char hex string
+      4. Same dict with different key order produces same fingerprint (sort_keys)
+      5. Different dicts produce different fingerprints
+      6. assert_fingerprint_matches with matching filter → returns last_id
+      7. assert_fingerprint_matches with None cursor → returns None
+      8. assert_fingerprint_matches with mismatched filter → raises CursorFilterMismatch
+
+      Run: `python -m pytest tests/unit/pagination/test_cursor.py -v -k "fingerprint"` and verify all pass.
+
+      Submit metric_report: name="fingerprint_tests", value=<count>, iteration=1
+
+    expected_reports:
+      metric_report: 1
+
+  - name: verify-full-coverage
+    prompt: |
+      Run full coverage verification:
+      ```
+      python -m pytest tests/unit/pagination/test_cursor.py -v --cov=pipeflow_mcp.pagination.cursor --cov-report=term
+      ```
+
+      Submit:
+      - metric_report: name="coverage_pct", value=<percentage>, iteration=1
+      - metric_report: name="total_tests", value=<total count>, iteration=1
+      - iteration_summary: outcome="improved" if coverage > 85 and all 10+ tests pass, summary of test categories covered
+
+      Target: >= 10 tests, > 85% line coverage.
+
+    expected_reports:
+      metric_report: 2
+      iteration_summary: 1
+
+  - name: regression-check
+    prompt: |
+      Run the full test suite one final time:
+      ```
+      python -m pytest tests/ -v --tb=short 2>&1 | tail -20
+      ```
+      Confirm ALL tests pass (584+ expected, + new pagination tests).
+
+      Submit:
+      - decision: choice="cursor-tests-complete", rationale="all tests pass with >85% coverage", alternatives=["more edge cases"]
+      - deliverable: name="test_cursor.py", artifact_path="tests/unit/pagination/test_cursor.py", description="Comprehensive unit tests for pagination/cursor.py covering encode, decode, fingerprint, and tamper detection"
+
+    expected_reports:
+      decision: 1
+      deliverable: 1
+
+metadata:
+  iteration: 1
+  run: e2e-swe-h1
