@@ -103,13 +103,8 @@ def submit_report(
             ),
         )
         # Re-read so the returned Report has the real report_id.
-        inserted = report_dao._row_to_report(  # noqa: SLF001 — internal use only
-            conn.execute(
-                "SELECT report_id, pipeline_id, stage_id, iteration_num, "
-                "report_type, payload, created_at FROM reports WHERE report_id = ?",
-                (rid,),
-            ).fetchone()
-        )
+        inserted = report_dao.get_by_id(conn, rid)
+        assert inserted is not None
 
     # — transaction committed, with block exited —
 

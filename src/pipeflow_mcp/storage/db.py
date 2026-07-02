@@ -63,6 +63,26 @@ def set_user_version(conn: sqlite3.Connection, version: int) -> None:
     conn.execute(f"PRAGMA user_version = {int(version)}")
 
 
+def deep_probe(conn: sqlite3.Connection) -> None:
+    """Transactional write probe: BEGIN → CREATE TABLE → INSERT → ROLLBACK.
+
+    Verifies the DB is truly writable (not just readable), catching
+    disk-full and WAL-locked-by-zombie-writer conditions. The probe
+    table never persists — ROLLBACK undoes everything.
+    """
+    from datetime import UTC, datetime
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("CREATE TABLE _health_probe (checked_at TEXT)")
+        conn.execute(
+            "INSERT INTO _health_probe (checked_at) VALUES (?)",
+            (datetime.now(UTC).isoformat(),),
+        )
+    finally:
+        conn.execute("ROLLBACK")
+
+
 def init_db(db_path: str) -> None:
     """Create parent dir, apply schema.sql if empty, set user_version.
 
@@ -135,7 +155,6 @@ def transaction(db_path: str) -> Iterator[sqlite3.Connection]:
             # Use error-code classification where available; fall back to
             # string matching for older sqlite3 builds and test fakes.
             if code == sqlite3.SQLITE_BUSY or (code is None and "database is locked" in str(e)):
-                # Lock contention — retry with backoff.
                 # Lock contention — retry with backoff.
                 last_err = e
                 if attempt < LOCK_RETRY_MAX_ATTEMPTS - 1:

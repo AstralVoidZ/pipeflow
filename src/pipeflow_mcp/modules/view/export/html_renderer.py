@@ -8,9 +8,8 @@ Jinja2 is configured with `autoescape=True` for XSS protection — never
 mark any user-controlled content `safe`. Templates use `{{ }}`
 expressions only.
 
-Data loading is delegated to `orchestration.export.load_dashboard_data`
-so this module never imports DAO directly (mirrors the 5-layer
-architecture rule).
+Data loading is delegated to `modules.view.export._dashboard_loader.load_dashboard_data`
+(which imports DAO directly — the view module sits outside the 5-layer core).
 """
 
 from __future__ import annotations

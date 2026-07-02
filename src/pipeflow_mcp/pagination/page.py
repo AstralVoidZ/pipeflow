@@ -1,6 +1,6 @@
 """Page[T] generic page wrapper + builder + limit clamping.
 
-Response shape (uniform across all 4 list tools, per父 change §4.5):
+Response shape (uniform across all 4 list tools, C-change §4.5):
 
     {
         "items": [T, ...],

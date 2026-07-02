@@ -81,7 +81,7 @@ async def _lifespan(_app: FastMCP) -> AsyncIterator[None]:
     health_tools.set_start_time(time.monotonic())
     try:
         conn = _db.connect(db_path())
-        conn.execute("PRAGMA user_version")
+        _db.get_user_version(conn)
         conn.close()
     except Exception as exc:
         log.critical("startup DB check failed: %s", exc)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import UTC, datetime
 from typing import Any
 
 from pipeflow_mcp.tools._errors import resolve_db_path
@@ -24,7 +23,7 @@ def set_start_time(t: float) -> None:
 def health(db_path: str | None = None, *, deep: bool = False) -> dict[str, Any]:
     """Return liveness + readiness + uptime for the server process.
 
-    The lightweight check uses ``PRAGMA user_version`` — a cheap, read-only
+    The lightweight check uses ``get_user_version`` — a cheap, read-only
     query that bypasses the shutdown gate (no ``transaction()`` needed).
 
     When ``deep=True``, additionally performs a transactional write probe:
@@ -32,7 +31,7 @@ def health(db_path: str | None = None, *, deep: bool = False) -> dict[str, Any]:
     The probe table never persists — SQLite supports DDL in transactions
     and ROLLBACK undoes everything. The deep probe verifies that the DB
     is truly writable (not just readable), which catches disk-full and
-    WAL-locked-by-zombie-writer conditions that PRAGMA would miss.
+    WAL-locked-by-zombie-writer conditions that a PRAGMA would miss.
     """
     from pipeflow_mcp.storage import db as _db
 
@@ -42,7 +41,7 @@ def health(db_path: str | None = None, *, deep: bool = False) -> dict[str, Any]:
     try:
         conn = _db.connect(resolve_db_path(db_path))
         try:
-            conn.execute("PRAGMA user_version")
+            _db.get_user_version(conn)
             db_connected = True
         finally:
             conn.close()
@@ -54,15 +53,7 @@ def health(db_path: str | None = None, *, deep: bool = False) -> dict[str, Any]:
         try:
             conn = _db.connect(resolve_db_path(db_path))
             try:
-                conn.execute("BEGIN IMMEDIATE")
-                conn.execute(
-                    "CREATE TABLE _health_probe (checked_at TEXT)"
-                )
-                conn.execute(
-                    "INSERT INTO _health_probe (checked_at) VALUES (?)",
-                    (datetime.now(UTC).isoformat(),),
-                )
-                conn.execute("ROLLBACK")
+                _db.deep_probe(conn)
                 deep_probe_ok = True
             finally:
                 conn.close()

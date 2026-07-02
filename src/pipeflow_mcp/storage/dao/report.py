@@ -35,6 +35,17 @@ def insert(conn: sqlite3.Connection, report: Report) -> int:
     return int(rid)
 
 
+def get_by_id(conn: sqlite3.Connection, report_id: int) -> Report | None:
+    row = conn.execute(
+        "SELECT report_id, pipeline_id, stage_id, iteration_num, "
+        "report_type, payload, created_at FROM reports WHERE report_id = ?",
+        (report_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return _row_to_report(row)
+
+
 def list_paginated(
     conn: sqlite3.Connection,
     pipeline_id: str,

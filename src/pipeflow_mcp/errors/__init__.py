@@ -1,11 +1,9 @@
-"""Error types re-exports (v3.2 §7 alignment + A-跨域 3 exception).
+"""Error types re-exports (v3.2 §7 alignment + cross-domain exceptions).
 
-Pipeline family (11): PipelineError base + 11 subclasses
+Pipeline family: PipelineError base + 19 subclasses
 Report family (2):    ReportError base + 2 subclasses
 YAML (1):             YAMLSpecError
 Cross-domain (3):     CursorFilterMismatch, InvalidCursor, DatabaseBusy
-                      (used by pagination 层 in C, not in v3.2 §7 but
-                       reserved here for cohesion)
 """
 
 from __future__ import annotations
@@ -68,7 +66,7 @@ __all__ = [
     "ReportSchemaValidationError",
     # YAML (v3.2 §7)
     "YAMLSpecError",
-    # Cross-domain (A 阶段预留 for C pagination 层)
+    # Cross-domain (pagination + operational)
     "CursorFilterMismatch",
     "InvalidCursor",
     "DatabaseBusy",

@@ -78,33 +78,6 @@ def list_paginated(
     return [_row_to_summary(r) for r in rows]
 
 
-def list_all_excluding_deleted(
-    conn: sqlite3.Connection,
-    last_id: str | None,
-    limit: int,
-) -> list[PipelineSummary]:
-    """List all non-deleted pipelines ordered by pipeline_id ASC.
-
-    Distinct from `list_paginated`: no metadata filter, no post-round-trip
-    SQL. Reserved for the pagination slice
-    (`add-pipeflow-pagination-export-tests`). Currently has no callers in
-    this slice; kept as task 4.2 deliverable.
-    """
-    where = ["deleted_at IS NULL"]
-    params: list[Any] = []
-    if last_id is not None:
-        where.append("pipeline_id > ?")
-        params.append(last_id)
-    sql = (
-        "SELECT pipeline_id, name, state, created_at FROM pipelines WHERE "
-        + " AND ".join(where)
-        + " ORDER BY pipeline_id ASC LIMIT ?"
-    )
-    params.append(limit)
-    rows = conn.execute(sql, params).fetchall()
-    return [_row_to_summary(r) for r in rows]
-
-
 def count(
     conn: sqlite3.Connection,
     metadata_filter: dict[str, Any] | None,
@@ -136,6 +109,22 @@ def update_metadata(
         "UPDATE pipelines SET metadata = ?, updated_at = CURRENT_TIMESTAMP WHERE pipeline_id = ?",
         (json.dumps(metadata), pipeline_id),
     )
+
+
+def list_active_metadata(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Return parsed metadata for all non-deleted pipelines."""
+    rows = conn.execute(
+        "SELECT metadata FROM pipelines WHERE deleted_at IS NULL"
+    ).fetchall()
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        raw = row["metadata"]
+        if raw:
+            try:
+                result.append(json.loads(raw))
+            except (TypeError, ValueError):
+                continue
+    return result
 
 
 def _row_to_pipeline(row: sqlite3.Row) -> Pipeline:

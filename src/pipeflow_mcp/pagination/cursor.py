@@ -15,7 +15,7 @@ text ids; decoder dispatches on first character (`-` or digit ⇒ int).
 literal string `"00000000"`.
 
 Clients MUST treat the cursor as opaque — they cannot parse, modify,
-or persist it across sessions (per父 change §6.18). The server uses
+or persist it across sessions (per C-change §6.18). The server uses
 the embedded `filter_fingerprint` to detect when a cursor is being
 reused across incompatible filter dicts and raises
 `CursorFilterMismatch`.
@@ -46,7 +46,7 @@ def _canonical_json(d: dict[str, Any] | None) -> str:
     """Stable JSON serialization: sort_keys + minimal separators.
 
     Sort order guarantees the same dict content always produces the same
-    string regardless of dict insertion order (父 change §6.18).
+    string regardless of dict insertion order (C-change §6.18).
     """
     if not d:
         return ""
@@ -85,7 +85,7 @@ def decode_cursor(cursor: str) -> tuple[int | str, str]:
 
     Raises `InvalidCursor` on any parse error — bad base64, missing
     separator, empty input. The error message MUST NOT echo the
-    malformed cursor (父 change §6.17).
+    malformed cursor (C-change §6.17).
     """
     if not isinstance(cursor, str) or not cursor:
         raise InvalidCursor("cursor must be a non-empty string")

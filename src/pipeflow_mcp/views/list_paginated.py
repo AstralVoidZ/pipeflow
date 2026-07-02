@@ -18,7 +18,6 @@ from pipeflow_mcp.views._primitives import (
     EventView,
     PipelineSummaryView,
     ReportView,
-    StageSummaryView,
 )
 
 __all__ = [
@@ -171,6 +170,3 @@ class ReportListResponse(_PaginatedResponse[ReportView]):
         except (KeyError, AttributeError, TypeError) as exc:
             raise ViewError(f"ReportListResponse.from_page: invalid input: {exc}") from exc
 
-
-# Re-export for callers that already use StageSummaryView
-_ = StageSummaryView  # noqa: F841 — keep import alive

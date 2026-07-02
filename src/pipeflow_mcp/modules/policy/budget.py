@@ -1,7 +1,7 @@
 """Per-pipeline time budget — inlined from orchestration/time_budget.py.
 
-v0.8.0: this is the module's own copy. It uses inline string constants
-(``"pending"``, ``"running"``) instead of importing from ``pipeflow_mcp.fsm``.
+v0.8.0: this is the module's own copy. It imports from
+``pipeflow_mcp.fsm.states`` for stage-state constants.
 The core's ``orchestration/time_budget.py`` is retained as the no-module
 fallback.
 """
@@ -77,17 +77,19 @@ def time_status(
     """One of: not_started, running, within_budget, exceeded,
     completed_within_budget, completed_over_budget, no_budget.
     """
+    from pipeflow_mcp.fsm import states as _s
+
     has_budget = pipeline_metadata.get("time_budget_seconds") is not None
     if not has_budget:
-        if stage_state == "pending":
+        if stage_state == _s.PENDING:
             return "not_started"
-        if stage_state == "running":
+        if stage_state == _s.RUNNING:
             return "running"
         return "completed"
 
-    if stage_state == "pending":
+    if stage_state == _s.PENDING:
         return "not_started"
     within = check_within_budget(pipeline_metadata, now)
-    if stage_state == "running":
+    if stage_state == _s.RUNNING:
         return "within_budget" if within else "exceeded"
     return "completed_within_budget" if within else "completed_over_budget"

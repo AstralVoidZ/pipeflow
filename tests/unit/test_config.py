@@ -106,6 +106,38 @@ class TestDbPath:
         monkeypatch.setenv("PIPEFLOW_DB_PATH", "~/custom/state.db")
         assert db_path() == str(Path("~/custom/state.db").expanduser())
 
+    @pytest.mark.parametrize(
+        "bad_path",
+        ["--db-path", "--foo", "-x", "--help", "-h"],
+    )
+    def test_rejects_cli_flag_paths(self, monkeypatch: pytest.MonkeyPatch, bad_path: str) -> None:
+        monkeypatch.setenv("PIPEFLOW_DB_PATH", bad_path)
+        with pytest.raises(RuntimeError, match="looks like a CLI flag"):
+            db_path()
+
+    def test_allows_path_starting_with_dash_dash_not_flag(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Paths like '--normal-dir--' (dash-delimited words) should pass."""
+        p = tmp_path / "--normal-dir--" / "state.db"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("PIPEFLOW_DB_PATH", str(p))
+        assert db_path() == str(p)
+
+    def test_validate_config_rejects_cli_flag_db_path(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PIPEFLOW_DB_PATH", "--db-path")
+        with pytest.raises(RuntimeError, match="looks like a CLI flag"):
+            validate_config()
+
+    def test_validate_config_rejects_cli_flag_export_dir(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PIPEFLOW_EXPORT_DIR", "--export-dir")
+        with pytest.raises(RuntimeError, match="looks like a CLI flag"):
+            validate_config()
+
 
 class TestExportDir:
     def test_default(self, monkeypatch: pytest.MonkeyPatch) -> None:

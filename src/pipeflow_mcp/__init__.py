@@ -1,3 +1,5 @@
 """pipeflow-mcp: Pipeline MCP Server — state anchoring + dashboard."""
 
-__version__ = "0.6.0"
+from pipeflow_mcp.version import __version__
+
+__all__ = ["__version__"]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -12,13 +13,34 @@ DEFAULT_DB_PATH = "~/.pipeflow_mcp/state.db"
 DEFAULT_EXPORT_DIR = "~/.pipeflow_mcp/exports"
 DEFAULT_LOG_LEVEL = "INFO"
 
+# Paths that could be mistaken CLI flags (e.g. "--db-path").
+# sqlite3.connect() will happily create a file with this name — prevent that.
+_INVALID_PATH_PATTERN = re.compile(r"^--?[a-zA-Z]")
+
 
 DEFAULT_MODULES = "validate,policy,report,view"
 DEFAULT_RATE_LIMIT = "60"
 
 
+def _validate_path(raw: str, env_var: str) -> None:
+    """Reject paths that look like unparsed CLI flags.
+
+    sqlite3.connect() treats its argument as a filesystem path literally;
+    if ``PIPEFLOW_DB_PATH`` is accidentally set to ``"--db-path"`` (e.g. a
+    shell quoting mistake), sqlite3 will create a database file with that
+    name.  This function guards against that class of misconfiguration.
+    """
+    if _INVALID_PATH_PATTERN.match(raw):
+        raise RuntimeError(
+            f"{env_var}={raw!r} looks like a CLI flag, not a filesystem path. "
+            f"Check your environment variable or use the --db-path CLI option "
+            f"(python -m pipeflow_mcp --db-path <path>)."
+        )
+
+
 def db_path() -> str:
     raw = os.environ.get("PIPEFLOW_DB_PATH", DEFAULT_DB_PATH)
+    _validate_path(raw, "PIPEFLOW_DB_PATH")
     return str(Path(raw).expanduser())
 
 
@@ -120,7 +142,9 @@ def validate_config() -> None:
         )
 
     # --- PIPEFLOW_DB_PATH ---
-    db_p = Path(os.environ.get("PIPEFLOW_DB_PATH", DEFAULT_DB_PATH)).expanduser()
+    db_raw = os.environ.get("PIPEFLOW_DB_PATH", DEFAULT_DB_PATH)
+    _validate_path(db_raw, "PIPEFLOW_DB_PATH")
+    db_p = Path(db_raw).expanduser()
     try:
         db_p.parent.mkdir(parents=True, exist_ok=True)
         if not os.access(db_p.parent, os.W_OK):
@@ -131,7 +155,9 @@ def validate_config() -> None:
         errors.append(f"PIPEFLOW_DB_PATH: {exc}")
 
     # --- PIPEFLOW_EXPORT_DIR ---
-    export_p = Path(os.environ.get("PIPEFLOW_EXPORT_DIR", DEFAULT_EXPORT_DIR)).expanduser()
+    export_raw = os.environ.get("PIPEFLOW_EXPORT_DIR", DEFAULT_EXPORT_DIR)
+    _validate_path(export_raw, "PIPEFLOW_EXPORT_DIR")
+    export_p = Path(export_raw).expanduser()
     try:
         export_p.mkdir(parents=True, exist_ok=True)
         if not os.access(export_p, os.W_OK):
@@ -150,7 +176,7 @@ def validate_config() -> None:
 def configure_logging() -> None:
     """Configure root logger to write to stderr only (stdout reserved for JSON-RPC).
 
-    Per父 change §6.17: stdout MUST NOT be used for any logging.
+    Per C-change §6.17: stdout MUST NOT be used for any logging.
 
     ``PIPEFLOW_LOG_FORMAT=json`` switches stderr output to one JSON
     object per line.  The default is plain text.

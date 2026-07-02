@@ -83,7 +83,7 @@ def list_history(
     """List events for a pipeline (or soft-deleted) with cursor pagination.
 
     Soft-deleted pipelines ARE accessible to history (audit integrity,
-    per父 change §4.2 + v3.2 §6.9) — the cursor / pagination applies
+    per C-change §4.2 + v3.2 §6.9) — the cursor / pagination applies
     to the event log regardless. A pipeline_id that does not exist at
     all (no row in `pipelines`) DOES raise `PipelineNotFound`.
     """

@@ -1,4 +1,4 @@
-"""Stderr-only logging helpers (per父 change §6.17)."""
+"""Stderr-only logging helpers (C-change §6.17)."""
 
 from __future__ import annotations
 
