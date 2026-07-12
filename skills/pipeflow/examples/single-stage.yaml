@@ -1,0 +1,15 @@
+# Single-stage pipeline — one step, structured deliverable, optional retry.
+# Use with: pipeflow_create(yaml_spec=<contents of this file>)
+
+name: single-stage-task
+stages:
+  - name: work
+    prompt: Do the work and produce a result.
+    result_schema:
+      type: object
+      properties:
+        status: {type: string}
+      required: [status]
+    max_retries: 1
+    expected_reports:
+      decision: 1

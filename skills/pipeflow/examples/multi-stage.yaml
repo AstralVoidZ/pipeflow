@@ -1,0 +1,35 @@
+# Multi-stage pipeline — stages produce/consume data fields between them.
+# Use with: pipeflow_create(yaml_spec=<contents of this file>)
+
+name: multi-stage-task
+metadata:
+  iteration: 1
+  time_budget_seconds: 3600
+
+stages:
+  - name: fetch
+    prompt: Fetch data from source.
+    writes:
+      - name: raw_data
+        type: str
+    expected_reports:
+      decision: 1
+
+  - name: transform
+    prompt: Transform the fetched data.
+    reads:
+      - name: raw_data
+        type: str
+    writes:
+      - name: output
+        type: str
+    expected_reports:
+      metric_report: 1
+
+  - name: load
+    prompt: Load transformed data to destination.
+    reads:
+      - name: output
+        type: str
+    expected_reports:
+      deliverable: 1

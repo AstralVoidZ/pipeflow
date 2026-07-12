@@ -1,0 +1,45 @@
+# Pipeflow pipeline template — copy and customize for your task.
+# Create with: pipeflow_create(yaml_spec=<contents of this file>)
+
+name: my-task                    # required, non-empty str
+
+metadata:                        # optional
+  iteration: 1                   # int — pipeline iteration number
+  time_budget_seconds: 3600.0    # float — total time budget
+  run_started_at: ""             # ISO-8601 timestamp (optional)
+
+stages:                          # required, non-empty list
+  - name: stage-name             # required, non-empty str (NOT "id")
+    prompt: |                    # optional — instructions for the agent
+      What to do in this stage.
+    artifact_path: null          # optional — path to deliverable artifact
+    result_schema: null          # optional — JSON Schema for result validation on complete
+    max_retries: 0               # optional — lifetime retry budget (0 = no retry)
+    expected_reports: {}         # optional — advisory {report_type: count}
+    reads: []                    # optional — input FieldSpecs
+    writes: []                   # optional — output FieldSpecs
+    executor: null               # optional — {tool_name, server_name?, config?}
+
+# ── FieldSpec format (for reads/writes) ──────────────────────────
+#
+# reads:
+#   - name: input_field        # required
+#     type: str                 # required
+#     required: true            # optional, default true
+#     description: "..."        # optional
+#
+# writes:
+#   - name: output_field
+#     type: dict
+#     description: "What this field contains"
+#
+# ── StageExecutor format ─────────────────────────────────────────
+#
+# executor:
+#   tool_name: my_tool         # required
+#   server_name: my_server     # optional, default ""
+#   config:                    # optional, default {}
+#     key: value
+#
+# Note: executor is advisory — pipeflow never calls the tool.
+# It appears in _transitions as a suggested_tool hint for the agent.

@@ -1,0 +1,15 @@
+# Retry-loop pipeline — stage that may fail and needs multiple attempts.
+# Use with: pipeflow_create(yaml_spec=<contents of this file>)
+
+name: retry-loop-task
+stages:
+  - name: unstable-work
+    prompt: Attempt the operation. May fail on first try.
+    max_retries: 2
+    result_schema:
+      type: object
+      properties:
+        fixed: {type: boolean}
+      required: [fixed]
+    expected_reports:
+      reflection: 1
