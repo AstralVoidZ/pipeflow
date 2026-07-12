@@ -1,0 +1,22 @@
+name: T10-schema-validation
+level: L3
+category: retry
+stages:
+  - name: result-schema-validation
+    prompt: |
+      Create a pipeline named "schema-test" with one stage named "validate-me" that has `result_schema` set to:
+      ```json
+      {"type": "object", "properties": {"score": {"type": "number"}}, "required": ["score"]}
+      ```
+
+      Start the stage.
+
+      Attempt to complete with an invalid result: `{"score": "not-a-number"}` — this should fail with a `StageResultInvalid` error. This is expected; the string "not-a-number" does not match the schema's `"type": "number"`.
+
+      Then complete with a valid result: `{"score": 95.5}`.
+
+      Verify the stage is 'succeeded' and the pipeline is 'completed' by calling `pipeflow_get_state`.
+
+      Use `pipeflow_create` with a YAML spec that includes the `result_schema` on the stage.
+    expected_reports:
+      reflection: 1

@@ -1,0 +1,25 @@
+name: T18-annotation-gradient
+level: L5
+category: pagination
+stages:
+  - name: annotation-3-tier
+    prompt: |
+      Create a pipeline named "annotation-grad" with one stage named "work".
+
+      Start and complete the stage with `result={"done": true}`.
+
+      Upsert annotation with `key="config"` and `data={"model": "gpt-4", "temp": 0.7}` using `pipeflow_annotation_upsert`.
+
+      Upsert annotation with `key="notes"` and `data={"text": "important observation"}` using `pipeflow_annotation_upsert`.
+
+      Call `pipeflow_annotation_list` — verify the response contains annotation summaries but does NOT include the 'data' field (this is the list/get gradient: list returns summaries only, get returns full payload).
+
+      Call `pipeflow_annotation_get` for `key="config"` — verify the full payload including `data={"model": "gpt-4", "temp": 0.7}` is returned.
+
+      Update annotation `key="config"` with `data={"model": "gpt-4o", "temp": 0.5}` using `pipeflow_annotation_upsert`.
+
+      Call `pipeflow_annotation_get` for `key="config"` — verify the updated data `{"model": "gpt-4o", "temp": 0.5}`.
+
+      Verify there are exactly 2 annotations for this stage by calling `pipeflow_annotation_list`.
+    expected_reports:
+      decision: 1

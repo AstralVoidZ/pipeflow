@@ -85,13 +85,13 @@ def test_list_paginated_filter_by_stage(db_conn: sqlite3.Connection, with_pipeli
 def test_list_paginated_filter_by_event_types_v32_names(
     db_conn: sqlite3.Connection, with_pipeline
 ) -> None:
-    """v3.2 §3.4: event types use short names (transition/annotate/report)."""
+    """v3.2 §3.4: event types use short names (transition/annotate/warning)."""
     with_pipeline()
     dao.append(db_conn, _event(type_=EventType.TRANSITION, action="start"))
-    dao.append(db_conn, _event(type_=EventType.REPORT, action=None))
+    dao.append(db_conn, _event(type_=EventType.WARNING, action=None))
     transition_only = dao.list_paginated(db_conn, "P1", event_types=["transition"])
     assert len(transition_only) == 1
-    both = dao.list_paginated(db_conn, "P1", event_types=["transition", "report"])
+    both = dao.list_paginated(db_conn, "P1", event_types=["transition", "warning"])
     assert len(both) == 2
 
 
@@ -108,8 +108,8 @@ def test_count_by_action_for_retry(db_conn: sqlite3.Connection, with_pipeline) -
 def test_count_filters(db_conn: sqlite3.Connection, with_pipeline) -> None:
     with_pipeline()
     dao.append(db_conn, _event(stage_id="S1", type_=EventType.TRANSITION, action="start"))
-    dao.append(db_conn, _event(stage_id="S1", type_=EventType.REPORT))
+    dao.append(db_conn, _event(stage_id="S1", type_=EventType.WARNING))
     dao.append(db_conn, _event(stage_id="S2", type_=EventType.TRANSITION, action="start"))
     assert dao.count(db_conn, "P1") == 3
     assert dao.count(db_conn, "P1", stage_id="S1") == 2
-    assert dao.count(db_conn, "P1", event_types=["report"]) == 1
+    assert dao.count(db_conn, "P1", event_types=["warning"]) == 1

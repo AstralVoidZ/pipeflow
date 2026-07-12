@@ -73,7 +73,7 @@ def test_default_max_retries_is_zero(tmp_db: str, with_pipeline) -> None:
     """Stage created via `create_pipeline` defaults to max_retries=0."""
     from pipeflow_mcp.orchestration.create import create_pipeline
 
-    pipeline = create_pipeline(tmp_db, "test", [{"name": "only"}], metadata=None)
+    pipeline = create_pipeline(tmp_db, "test", [{"name": "only"}], metadata=None).pipeline
     from pipeflow_mcp.storage.dao import stage as stage_dao
     from pipeflow_mcp.storage.db import connect
 

@@ -1,0 +1,19 @@
+name: T07-state-derivation
+level: L2
+category: fsm
+stages:
+  - name: verify-derivation-rules
+    prompt: |
+      Create a pipeline named "derive-test" with 3 stages: "s1", "s2", "s3".
+
+      Start and complete s1.
+
+      Start s2 but do not complete it (leave it running).
+
+      Do not touch s3 (leave it pending).
+
+      Check `pipeflow_get_state` — the pipeline state should be 'in_progress' (not 'init', not 'completed', not 'failed').
+
+      This tests the derived state logic: when some stages are running and none are failed, the pipeline is 'in_progress'.
+    expected_reports:
+      decision: 1

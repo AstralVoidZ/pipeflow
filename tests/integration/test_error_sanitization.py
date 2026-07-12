@@ -13,15 +13,6 @@ import pytest
 from mcp.server.fastmcp.exceptions import ToolError
 
 from pipeflow_mcp.tools import annotation, lifecycle, report
-from tests.helpers.report_schemas import register_all_schemas, reset_report_registry
-
-
-@pytest.fixture(autouse=True)
-def _register_builtins() -> None:
-    register_all_schemas(reset=True)
-    yield
-    reset_report_registry()
-
 
 # --- stable identifiers leak nothing internal ---
 
@@ -148,26 +139,16 @@ def test_create_invalid_payload_raises_tool_error(tmp_db: str) -> None:
         lifecycle.create(name="x", stages=[], db_path=tmp_db)
 
 
-def test_stage_append_to_missing_pipeline_raises_tool_error(tmp_db: str) -> None:
+@pytest.mark.parametrize(
+    "tool_fn",
+    [
+        pytest.param(lambda db: lifecycle.stage_append(pipeline_id="ghost", stage={"name": "a"}, db_path=db), id="stage_append"),
+        pytest.param(lambda db: lifecycle.stage_advance(pipeline_id="ghost", stage_id="s", action="start", db_path=db), id="stage_advance"),
+        pytest.param(lambda db: lifecycle.get_snapshot(pipeline_id="ghost", db_path=db), id="get_snapshot"),
+        pytest.param(lambda db: lifecycle.reset(pipeline_id="ghost", db_path=db), id="reset"),
+        pytest.param(lambda db: lifecycle.delete(pipeline_id="ghost", db_path=db), id="delete"),
+    ],
+)
+def test_missing_pipeline_raises_tool_error(tmp_db: str, tool_fn) -> None:
     with pytest.raises(ToolError):
-        lifecycle.stage_append(pipeline_id="ghost", stage={"name": "a"}, db_path=tmp_db)
-
-
-def test_stage_advance_missing_pipeline_raises_tool_error(tmp_db: str) -> None:
-    with pytest.raises(ToolError):
-        lifecycle.stage_advance(pipeline_id="ghost", stage_id="s", action="start", db_path=tmp_db)
-
-
-def test_get_snapshot_missing_pipeline_raises_tool_error(tmp_db: str) -> None:
-    with pytest.raises(ToolError):
-        lifecycle.get_snapshot(pipeline_id="ghost", db_path=tmp_db)
-
-
-def test_reset_missing_pipeline_raises_tool_error(tmp_db: str) -> None:
-    with pytest.raises(ToolError):
-        lifecycle.reset(pipeline_id="ghost", db_path=tmp_db)
-
-
-def test_delete_missing_pipeline_raises_tool_error(tmp_db: str) -> None:
-    with pytest.raises(ToolError):
-        lifecycle.delete(pipeline_id="ghost", db_path=tmp_db)
+        tool_fn(tmp_db)

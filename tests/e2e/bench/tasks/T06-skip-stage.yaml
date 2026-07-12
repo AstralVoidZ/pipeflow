@@ -1,0 +1,17 @@
+name: T06-skip-stage
+level: L2
+category: fsm
+stages:
+  - name: skip-pending-stage
+    prompt: |
+      Create a pipeline named "skip-test" with two stages:
+      1. "required" with prompt "Do the required work"
+      2. "optional" with prompt "Optional improvement"
+
+      Start and complete "required".
+
+      Skip "optional" using `pipeflow_stage_advance` with `action="skip"`.
+
+      Verify the pipeline state is 'completed' by calling `pipeflow_get_state`.
+    expected_reports:
+      decision: 1

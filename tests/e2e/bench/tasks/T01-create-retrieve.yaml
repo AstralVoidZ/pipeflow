@@ -1,0 +1,15 @@
+name: T01-create-retrieve
+level: L1
+category: crud
+stages:
+  - name: create-and-retrieve
+    prompt: |
+      Create a pipeline named "research-task" with two stages:
+      1. Stage named "investigate" with prompt "Investigate the issue"
+      2. Stage named "report" with prompt "Write findings report"
+
+      Then call `pipeflow_get_state` to verify the pipeline was created correctly.
+
+      Use `pipeflow_create` with a YAML spec string to create the pipeline. After creation, call `pipeflow_get_state` with the returned `pipeline_id` to confirm the pipeline exists and its state is correct.
+    expected_reports:
+      decision: 1

@@ -81,7 +81,7 @@ REPORT_SCHEMAS: dict[str, dict] = {
         "required": ["iteration_num", "outcome", "summary"],
         "properties": {
             "iteration_num": {"type": "integer"},
-            "outcome": {"type": "string", "enum": ["success", "partial", "failure"]},
+            "outcome": {"type": "string", "enum": ["improved", "regressed", "unchanged"]},
             "summary": {"type": "string"},
         },
     },

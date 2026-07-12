@@ -88,7 +88,7 @@ def test_v1_to_v2_migration_preserves_event_rows(tmp_path):
 
     conn = connect(db_path)
     try:
-        assert get_user_version(conn) == 2
+        assert get_user_version(conn) == 4
 
         # Check entries table exists, events + annotations do not.
         tables = [
@@ -165,7 +165,7 @@ def test_v1_to_v2_migration_on_empty_db(tmp_path):
 
     conn = connect(db_path)
     try:
-        assert get_user_version(conn) == 2
+        assert get_user_version(conn) == 4
         count = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
         assert count == 0
     finally:

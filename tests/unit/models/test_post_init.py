@@ -242,3 +242,153 @@ def test_stage_input_to_dict() -> None:
     d = si.to_dict()
     assert d["name"] == "s1"
     assert d["expected_reports"] == {"decision": 1}
+
+
+# ---------------------------------------------------------------------------
+# RFC-004 DCP: Stage reads/writes/executor + Event source + PipelineMetadata
+# ---------------------------------------------------------------------------
+
+def test_stage_default_reads_writes_executor() -> None:
+    """Stage with no reads/writes/executor defaults to []/[]/None."""
+    from pipeflow_mcp.models.stage import Stage
+    stage = Stage("S1", "P1", "s", StageState.PENDING, ordinal=0,
+                  result=None, error=None, started_at=None, completed_at=None,
+                  prompt=None, artifact_path=None, result_schema=None,
+                  max_retries=0, expected_reports={})
+    assert stage.reads == []
+    assert stage.writes == []
+    assert stage.executor is None
+
+
+def test_stage_with_reads_writes_executor() -> None:
+    """Stage with reads/writes/executor retains them."""
+    from pipeflow_mcp.models.field_spec import FieldSpec
+    from pipeflow_mcp.models.stage import Stage
+    from pipeflow_mcp.models.stage_executor import StageExecutor
+    stage = Stage("S1", "P1", "build", StageState.PENDING, ordinal=0,
+                  result=None, error=None, started_at=None, completed_at=None,
+                  prompt=None, artifact_path=None, result_schema=None,
+                  max_retries=0, expected_reports={},
+                  reads=[FieldSpec(name="config", type="dict", required=True, description="config")],
+                  writes=[FieldSpec(name="model", type="ModelProtocol", required=True, description="model")],
+                  executor=StageExecutor(tool_name="senseframe_build"))
+    assert len(stage.reads) == 1
+    assert stage.reads[0]["name"] == "config"
+    assert len(stage.writes) == 1
+    assert stage.writes[0]["type"] == "ModelProtocol"
+    assert stage.executor.tool_name == "senseframe_build"
+
+
+def test_stage_reads_missing_name_raises() -> None:
+    """reads entry missing 'name' key raises ValueError."""
+    from pipeflow_mcp.models.stage import Stage
+    with pytest.raises(ValueError, match="reads"):
+        Stage("S1", "P1", "s", StageState.PENDING, ordinal=0,
+              result=None, error=None, started_at=None, completed_at=None,
+              prompt=None, artifact_path=None, result_schema=None,
+              max_retries=0, expected_reports={},
+              reads=[{"type": "dict"}])  # missing 'name'
+
+
+def test_stage_writes_missing_type_raises() -> None:
+    """writes entry missing 'type' key raises ValueError."""
+    from pipeflow_mcp.models.stage import Stage
+    with pytest.raises(ValueError, match="writes"):
+        Stage("S1", "P1", "s", StageState.PENDING, ordinal=0,
+              result=None, error=None, started_at=None, completed_at=None,
+              prompt=None, artifact_path=None, result_schema=None,
+              max_retries=0, expected_reports={},
+              writes=[{"name": "model"}])  # missing 'type'
+
+
+def test_stage_input_default_reads_writes_executor() -> None:
+    """StageInput with no reads/writes/executor defaults to []/[]/None."""
+    from pipeflow_mcp.models.stage import StageInput
+    si = StageInput(name="build")
+    assert si.reads == []
+    assert si.writes == []
+    assert si.executor is None
+
+
+def test_stage_input_with_reads_writes_executor() -> None:
+    """StageInput with reads/writes/executor retains them."""
+    from pipeflow_mcp.models.field_spec import FieldSpec
+    from pipeflow_mcp.models.stage import StageInput
+    from pipeflow_mcp.models.stage_executor import StageExecutor
+    si = StageInput(name="build",
+                    reads=[FieldSpec(name="config", type="dict", required=True, description="config")],
+                    writes=[FieldSpec(name="model", type="ModelProtocol", required=True, description="model")],
+                    executor=StageExecutor(tool_name="build_tool"))
+    d = si.to_dict()
+    assert len(d["reads"]) == 1
+    assert d["reads"][0]["name"] == "config"
+    assert d["executor"]["tool_name"] == "build_tool"
+
+
+def test_stage_input_dict_to_executor_conversion() -> None:
+    """StageInput auto-converts dict executor to StageExecutor (RFC-004 DCP-2)."""
+    from pipeflow_mcp.models.stage import StageInput
+    from pipeflow_mcp.models.stage_executor import StageExecutor
+    si = StageInput(name="build", executor={"tool_name": "build_tool", "server_name": "mcp-server"})
+    assert isinstance(si.executor, StageExecutor)
+    assert si.executor.tool_name == "build_tool"
+    assert si.executor.server_name == "mcp-server"
+    assert si.executor.config == {}
+
+
+def test_stage_input_dict_to_executor_minimal() -> None:
+    """StageInput auto-converts dict executor with only tool_name."""
+    from pipeflow_mcp.models.stage import StageInput
+    from pipeflow_mcp.models.stage_executor import StageExecutor
+    si = StageInput(name="build", executor={"tool_name": "my_tool"})
+    assert isinstance(si.executor, StageExecutor)
+    assert si.executor.tool_name == "my_tool"
+    assert si.executor.server_name == ""
+
+
+def test_stage_input_to_dict_no_executor() -> None:
+    """StageInput.to_dict() omits executor when None."""
+    from pipeflow_mcp.models.stage import StageInput
+    si = StageInput(name="s1")
+    d = si.to_dict()
+    assert "executor" not in d
+
+
+def test_event_default_source() -> None:
+    """Event with no source defaults to empty string."""
+    from pipeflow_mcp.models.event import Event, EventType
+    event = Event(event_id=1, pipeline_id="P1", stage_id="build",
+                  type=EventType.TRANSITION, action="start",
+                  from_state="pending", to_state="running", key=None,
+                  payload=None, reasoning=None, timestamp="2026-07-03T00:00:00Z")
+    assert event.source == ""
+
+
+def test_event_with_source() -> None:
+    """Event with explicit source retains it."""
+    from pipeflow_mcp.models.event import Event, EventType
+    event = Event(event_id=1, pipeline_id="P1", stage_id="build",
+                  type=EventType.TRANSITION, action="start",
+                  from_state="pending", to_state="running", key=None,
+                  payload=None, reasoning=None, timestamp="2026-07-03T00:00:00Z",
+                  source="senseframe")
+    assert event.source == "senseframe"
+
+
+def test_pipeline_metadata_typed_dict_fields() -> None:
+    """PipelineMetadata TypedDict has known fields."""
+    from pipeflow_mcp.models.pipeline import PipelineMetadata
+    md: PipelineMetadata = {
+        "time_budget_seconds": 3600.0,
+        "run_started_at": "2026-07-03T00:00:00Z",
+        "iteration": 3,
+    }
+    assert md["time_budget_seconds"] == 3600.0
+    assert md["iteration"] == 3
+
+
+def test_pipeline_metadata_typed_dict_partial() -> None:
+    """PipelineMetadata TypedDict with partial fields (total=False)."""
+    from pipeflow_mcp.models.pipeline import PipelineMetadata
+    md: PipelineMetadata = {"iteration": 1}
+    assert md["iteration"] == 1

@@ -30,11 +30,12 @@ from pipeflow_mcp.models import (
     AnnotationSummary,
     Event,
     EventType,
+    PipelineDetail,
     PipelineState,
     PipelineSummary,
     Report,
+    StageDetail,
     StageState,
-    StageSummary,
 )
 from pipeflow_mcp.views import (
     AnnotationGetResponse,
@@ -51,6 +52,7 @@ from pipeflow_mcp.views import (
     ResetResponse,
     StageAdvanceResponse,
     StageAppendResponse,
+    StageDetailView,
     ToolErrorResponse,
 )
 from pipeflow_mcp.views._primitives import (
@@ -155,24 +157,42 @@ def test_views_extra_forbid_on_unknown_field() -> None:
 
 
 def test_get_state_from_domain() -> None:
-    summary = PipelineSummary(
+    from pipeflow_mcp.models.stage_executor import StageExecutor
+    detail = PipelineDetail(
         pipeline_id="P1", name="p1", state=PipelineState.INIT,
         created_at="2026-01-01T00:00:00+00:00",
         stages=[
-            StageSummary(stage_id="S1", name="s1", state=StageState.PENDING, ordinal=0, iteration_num=0),
-            StageSummary(stage_id="S2", name="s2", state=StageState.RUNNING, ordinal=1, iteration_num=1),
+            StageDetail(stage_id="S1", pipeline_id="P1", name="s1",
+                        state=StageState.PENDING, ordinal=0, iteration_num=0),
+            StageDetail(stage_id="S2", pipeline_id="P1", name="s2",
+                        state=StageState.RUNNING, ordinal=1, iteration_num=1,
+                        reads=[{"name": "input_data", "type": "str", "required": True}],
+                        writes=[{"name": "output", "type": "dict"}],
+                        executor=StageExecutor(tool_name="my_tool"),
+                        result_schema={"type": "object"}),
         ],
     )
-    v = GetStateResponse.from_domain(summary)
+    v = GetStateResponse.from_domain(detail)
     assert v.pipeline_id == "P1"
     assert len(v.stages) == 2
     assert v.stages[1].state == "running"
+    assert v.stages[1].pipeline_id == "P1"
+    assert v.stages[1].reads == [{"name": "input_data", "type": "str", "required": True}]
+    assert v.stages[1].writes == [{"name": "output", "type": "dict"}]
+    assert v.stages[1].executor == {"tool_name": "my_tool", "server_name": "", "config": {}}
+    assert v.stages[1].result_schema == {"type": "object"}
 
 
 def test_get_snapshot_from_domain() -> None:
     snapshot = {
         "pipeline": {"pipeline_id": "P1", "name": "p1", "state": "in_progress", "created_at": "2026", "stages": []},
-        "stages": [{"stage_id": "S1", "name": "s1", "state": "running"}],
+        "stages": [{
+            "stage_id": "S1", "pipeline_id": "P1", "name": "s1", "state": "running",
+            "reads": [{"name": "data", "type": "str", "required": True}],
+            "writes": [{"name": "result", "type": "dict"}],
+            "executor": {"tool_name": "etl", "server_name": "", "config": {}},
+            "result_schema": {"type": "object"},
+        }],
         "events_summary": {"total": 5},
         "annotations_summary": {"total": 0, "by_stage": {}},
         "reports": {"pipeline": {}, "stages": {"S1": {}}},
@@ -304,13 +324,52 @@ def test_reset_response_from_domain() -> None:
 
 def test_stage_advance_response_from_domain() -> None:
     from pipeflow_mcp.models.stage import Stage
+    from pipeflow_mcp.models.stage_executor import StageExecutor
     stage = Stage(stage_id="S1", pipeline_id="P1", name="s1", state=StageState.SUCCEEDED,
                   ordinal=0, result={"accuracy": 0.95}, error=None,
                   started_at="2026-01-01T00:00:00+00:00",
                   completed_at="2026-01-01T01:00:00+00:00",
-                  prompt="do x", artifact_path=None, result_schema=None, max_retries=1,
-                  expected_reports={})
-    v = StageAdvanceResponse.from_domain(stage)
+                  prompt="do x", artifact_path=None, result_schema={"type": "object"}, max_retries=1,
+                  expected_reports={},
+                  reads=[{"name": "input", "type": "str", "required": True}],
+                  writes=[{"name": "output", "type": "dict"}],
+                  executor=StageExecutor(tool_name="train"))
+    transitions = [{"action": "complete", "allowed": True, "suggested_tool": None}]
+    v = StageAdvanceResponse.from_domain(stage, transitions=transitions)
     assert v.stage_id == "S1"
     assert v.state == "succeeded"
     assert v.result == {"accuracy": 0.95}
+    assert v.reads == [{"name": "input", "type": "str", "required": True}]
+    assert v.writes == [{"name": "output", "type": "dict"}]
+    assert v.executor == {"tool_name": "train", "server_name": "", "config": {}}
+    assert v.result_schema == {"type": "object"}
+    assert v.transitions == transitions
+
+
+def test_stage_detail_view_from_domain() -> None:
+    from pipeflow_mcp.models.stage_executor import StageExecutor
+    sd = StageDetail(
+        stage_id="S1", pipeline_id="P1", name="s1",
+        state=StageState.RUNNING, ordinal=0, iteration_num=1,
+        reads=[{"name": "input_data", "type": "str", "required": True}],
+        writes=[{"name": "output", "type": "dict"}],
+        executor=StageExecutor(tool_name="train", server_name="ml", config={"lr": 0.01}),
+        result_schema={"type": "object", "properties": {"score": {"type": "number"}}},
+        time_status="running", max_retries=3, retry_used=1, retry_remaining=2,
+        time_budget_seconds=3600.0,
+    )
+    transitions = [{"action": "complete", "allowed": True}]
+    v = StageDetailView.from_domain(sd, transitions=transitions)
+    assert v.stage_id == "S1"
+    assert v.pipeline_id == "P1"
+    assert v.state == "running"
+    assert v.reads == [{"name": "input_data", "type": "str", "required": True}]
+    assert v.writes == [{"name": "output", "type": "dict"}]
+    assert v.executor == {"tool_name": "train", "server_name": "ml", "config": {"lr": 0.01}}
+    assert v.result_schema == {"type": "object", "properties": {"score": {"type": "number"}}}
+    assert v.time_status == "running"
+    assert v.max_retries == 3
+    assert v.retry_used == 1
+    assert v.retry_remaining == 2
+    assert v.time_budget_seconds == 3600.0
+    assert v.transitions == transitions

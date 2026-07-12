@@ -51,13 +51,14 @@ class TestUserVersion:
 
 
 class TestInitDb:
-    def test_init_creates_four_tables(self, db_conn: sqlite3.Connection) -> None:
+    def test_init_creates_three_tables(self, db_conn: sqlite3.Connection) -> None:
+        """v3→v4 migration merged reports into entries; 3 tables remain."""
         rows = db_conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name"
         ).fetchall()
         names = [r[0] for r in rows]
-        assert names == ["entries", "pipelines", "reports", "stages"]
+        assert names == ["entries", "pipelines", "stages"]
 
     def test_init_db_creates_parent_dir(self, tmp_path) -> None:
         nested = tmp_path / "a" / "b" / "c" / "state.db"

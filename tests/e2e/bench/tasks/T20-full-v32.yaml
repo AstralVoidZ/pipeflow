@@ -1,0 +1,37 @@
+name: T20-full-v32
+level: L5
+category: full-v32
+stages:
+  - name: full-v32-workflow
+    prompt: |
+      Create a pipeline named "v32-full" with metadata: `iteration=1`, `time_budget_seconds=3600`.
+
+      With 2 stages:
+      1. "research" with prompt="Research the topic", `result_schema={"type":"object","properties":{"sources":{"type":"number"}},"required":["sources"]}`, `expected_reports={"reflection": 1}`
+      2. "write" with prompt="Write the report", `expected_reports={"deliverable": 1}`
+
+      Start and complete "research" with `result={"sources": 5}`.
+
+      Submit a reflection report for "research" with `payload={"topic": "methodology", "insights": ["literature review effective"], "action_items": ["expand scope"]}` using `pipeflow_report_submit`.
+
+      Annotate "research" with `key="methodology"` and `data={"type": "literature review"}` using `pipeflow_annotation_upsert`.
+
+      Start and complete "write" with `result={"words": 2000}`.
+
+      Submit a deliverable report for "write" with `payload={"name": "final-report", "artifact_path": "output/report.md", "description": "Final research report"}` using `pipeflow_report_submit`.
+
+      Take a snapshot using `pipeflow_get_snapshot` — verify pipeline is 'completed'.
+
+      Reset the pipeline using `pipeflow_reset`.
+
+      Verify stage "research" is back to 'pending', annotation still exists (call `pipeflow_annotation_get` with `key="methodology"`), reports still exist (call `pipeflow_report_list`), and a reset event was appended (call `pipeflow_history`).
+
+      Start and complete "research" with `result={"sources": 8}`.
+
+      Start and complete "write" with `result={"words": 2500}`.
+
+      Verify pipeline is 'completed' again by calling `pipeflow_get_state`.
+
+      Verify the retry counter for each stage is 0 (no retries needed) by checking the snapshot.
+    expected_reports:
+      iteration_summary: 1

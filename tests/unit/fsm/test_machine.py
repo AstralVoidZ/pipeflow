@@ -1,4 +1,4 @@
-"""FSM unit tests (v3.2 §2.2): 5 valid + 20 invalid transitions + layer isolation.
+"""FSM unit tests (v3.2 §2.2 + RFC-004 §6.3): 7 valid + 18 invalid transitions + layer isolation.
 
 The FSM layer is a singleton, so we reset between tests. The FSM is unaware
 of idempotency: self-idempotent (state, action) pairs (e.g. `complete` on
@@ -16,14 +16,16 @@ import transitions
 
 from pipeflow_mcp.fsm import reset, state, states, trigger
 
-# (action, source_state) pairs that ARE valid (v3.2 §2.2): exactly 5 real
-# state changes. Self-idempotent pairs are NOT valid FSM transitions.
+# (action, source_state) pairs that ARE valid (v3.2 §2.2 + RFC-004 §6.3):
+# 7 real state changes. Self-idempotent pairs are NOT valid FSM transitions.
 VALID_ACTIONS: list[tuple[str, str]] = [
     ("start", states.PENDING),
-    ("skip", states.PENDING),
     ("complete", states.RUNNING),
     ("fail", states.RUNNING),
+    ("skip", states.PENDING),
+    ("skip", states.RUNNING),    # RFC-004 §6.3
     ("retry", states.FAILED),
+    ("skip", states.FAILED),     # RFC-004 §6.3
 ]
 
 
@@ -31,10 +33,7 @@ def _to(source: str, action: str) -> str:
     """Force the FSM into `source` state, then call `trigger(action)`.
 
     Returns the new state string. The FSM is a singleton; tests must
-    reset it before each call. We use `transitions` library internals
-    via the public `set_state` method on Machine — but our wrapper does
-    not expose it. Instead, drive the FSM through valid transitions to
-    reach a target state.
+    reset it before each call.
     """
     reset()
     cur = state()
@@ -65,17 +64,12 @@ def _to(source: str, action: str) -> str:
     return trigger(action)
 
 
-# --- 5 valid transitions (one per valid pair) ---
+# --- 7 valid transitions (one per valid pair) ---
 
 
 def test_start_pending_to_running() -> None:
     new = _to(states.PENDING, "start")
     assert new == states.RUNNING
-
-
-def test_skip_pending_to_skipped() -> None:
-    new = _to(states.PENDING, "skip")
-    assert new == states.SKIPPED
 
 
 def test_complete_running_to_succeeded() -> None:
@@ -88,12 +82,29 @@ def test_fail_running_to_failed() -> None:
     assert new == states.FAILED
 
 
+def test_skip_pending_to_skipped() -> None:
+    new = _to(states.PENDING, "skip")
+    assert new == states.SKIPPED
+
+
+def test_skip_running_to_skipped() -> None:
+    """RFC-004 §6.3: running→skip is a valid transition."""
+    new = _to(states.RUNNING, "skip")
+    assert new == states.SKIPPED
+
+
 def test_retry_failed_to_running() -> None:
     new = _to(states.FAILED, "retry")
     assert new == states.RUNNING
 
 
-# --- 20 invalid transitions (5 actions x 5 states = 25 - 5 valid = 20) ---
+def test_skip_failed_to_skipped() -> None:
+    """RFC-004 §6.3: failed→skip is a valid transition."""
+    new = _to(states.FAILED, "skip")
+    assert new == states.SKIPPED
+
+
+# --- 18 invalid transitions (5 actions x 5 states = 25 - 7 valid = 18) ---
 
 
 @pytest.mark.parametrize(
@@ -103,24 +114,21 @@ def test_retry_failed_to_running() -> None:
         ("complete", states.PENDING),
         ("fail", states.PENDING),
         ("retry", states.PENDING),
-        # From RUNNING: only complete, fail valid
+        # From RUNNING: only complete, fail, skip valid
         ("start", states.RUNNING),
-        ("skip", states.RUNNING),
         ("retry", states.RUNNING),
-        # From SUCCEEDED: no valid transitions (the 5 valid pairs do not
-        # include any with source=SUCCEEDED); complete/succeeded was
-        # previously self-idempotent, now illegal at the FSM layer
+        # From SUCCEEDED: no valid transitions (complete/succeeded was
+        # previously self-idempotent, now illegal at the FSM layer)
         ("start", states.SUCCEEDED),
         ("complete", states.SUCCEEDED),
         ("fail", states.SUCCEEDED),
         ("skip", states.SUCCEEDED),
         ("retry", states.SUCCEEDED),
-        # From FAILED: only retry valid; fail/failed was previously
+        # From FAILED: only retry, skip valid; fail/failed was previously
         # self-idempotent, now illegal at the FSM layer
         ("start", states.FAILED),
         ("fail", states.FAILED),
         ("complete", states.FAILED),
-        ("skip", states.FAILED),
         # From SKIPPED: no valid transitions; skip/skipped was previously
         # self-idempotent, now illegal at the FSM layer
         ("start", states.SKIPPED),
@@ -131,7 +139,7 @@ def test_retry_failed_to_running() -> None:
     ],
 )
 def test_invalid_transition_raises(action: str, source: str) -> None:
-    """The remaining 20 (action, state) pairs raise MachineError."""
+    """The remaining 18 (action, state) pairs raise MachineError."""
     with pytest.raises(transitions.MachineError):
         _to(source, action)
 
@@ -140,13 +148,13 @@ def test_invalid_transition_raises(action: str, source: str) -> None:
 
 
 def test_transition_matrix_count() -> None:
-    """Total (action, state) combinations = 25; 5 valid + 20 invalid."""
-    assert len(VALID_ACTIONS) == 5
+    """Total (action, state) combinations = 25; 7 valid + 18 invalid."""
+    assert len(VALID_ACTIONS) == 7
     all_pairs = [
         (a, s) for a in ("start", "complete", "fail", "retry", "skip") for s in states.ALL_STATES
     ]
     invalid = [p for p in all_pairs if p not in VALID_ACTIONS]
-    assert len(invalid) == 20
+    assert len(invalid) == 18
 
 
 # --- Explicit assertion: FSM rejects self-idempotent pairs (refactor contract)

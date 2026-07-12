@@ -1,18 +1,28 @@
 """Test harness runner — executes verification after agent completes a pipeline task.
 
 Usage:
-    uv run python -m harness.runner --task <name> --db-path <path> [--results-dir <dir>]
+    uv run python -m harness.runner --task-yaml <path> --db-path <path> [--results-dir <dir>]
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
-from .verifiers import (
+# Ensure e2e.shared is importable when run as `python -m harness.runner`
+_harness_dir = Path(__file__).resolve().parent
+_e2e_dir = _harness_dir.parent.parent
+_tests_dir = _e2e_dir.parent
+if str(_tests_dir) not in sys.path:
+    sys.path.insert(0, str(_tests_dir))
+
+from e2e.shared.verdict import CheckResult, VerdictReport  # noqa: E402
+
+from .verifiers import (  # noqa: E402
     Verdict,
     check_all_stages_terminal,
     check_events_complete,
@@ -24,138 +34,33 @@ from .verifiers import (
     check_tests_pass,
 )
 
-# Per-task configuration.
-TASK_CONFIG: dict[str, dict] = {
-    "e2e-fsm-core-verification": {
-        "stage_count": 8,
-        "expected_reports": {
-            "decision": 5,
-            "reflection": 2,
-        },
-        "expected_test_files": [],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-    "e2e-decision-support-verification": {
-        "stage_count": 6,
-        "expected_reports": {
-            "decision": 1,
-            "metric_report": 2,
-            "reflection": 2,
-            "deliverable": 1,
-            "iteration_summary": 1,
-        },
-        "expected_test_files": [],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-    "e2e-failure-recovery-verification": {
-        "stage_count": 8,
-        "expected_reports": {
-            "decision": 4,
-            "reflection": 4,
-        },
-        "expected_test_files": [],
-        "ruff_rule": None,
-    },
-    "coverage-config": {
-        "stage_count": 1,
-        "expected_reports": {"decision": 1, "metric_report": 1, "deliverable": 1},
-        "expected_test_files": ["tests/unit/test_config.py"],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-    "coverage-models": {
-        "stage_count": 3,
-        "expected_reports": {
-            "decision": 2,
-            "deliverable": 3,
-            "reflection": 1,
-            "iteration_summary": 1,
-        },
-        "expected_test_files": [
-            "tests/unit/models/test_annotation.py",
-            "tests/unit/models/test_report.py",
-            "tests/unit/models/test_stage.py",
-        ],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-    "e2e-protocol-compliance-verification": {
-        "stage_count": 7,
-        "expected_reports": {
-            "decision": 4,
-            "reflection": 1,
-            "iteration_summary": 1,
-        },
-        "expected_test_files": [],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-    "lint-naming": {
-        "stage_count": 4,
-        "expected_reports": {
-            "decision": 1,
-            "metric_report": 2,
-            "reflection": 1,
-            "deliverable": 1,
-            "iteration_summary": 1,
-        },
-        "expected_test_files": [],
-        "ruff_rule": "N",
-        "ruff_before": None,  # unknown before agent runs — check reduction only
-    },
-    "e2e-realworld-sdlc-verification": {
-        "stage_count": 7,
-        "expected_reports": {
-            "decision": 3,
-            "metric_report": 7,
-            "reflection": 3,
-            "deliverable": 1,
-            "iteration_summary": 1,
-        },
-        "expected_test_files": [],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-    "e2e-swe-e1-pagination-page-tests": {
-        "stage_count": 3,
-        "expected_reports": {
-            "decision": 1,
-            "metric_report": 2,
-            "deliverable": 1,
-            "iteration_summary": 1,
-        },
-        "expected_test_files": ["tests/unit/pagination/test_page.py"],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-    "e2e-swe-m1-fix-skip-docs": {
-        "stage_count": 4,
-        "expected_reports": {
-            "decision": 2,
-            "metric_report": 2,
-            "deliverable": 1,
-            "reflection": 1,
-            "iteration_summary": 1,
-        },
-        "expected_test_files": [],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-    "e2e-swe-h1-cursor-tests": {
-        "stage_count": 6,
-        "expected_reports": {
-            "decision": 2,
-            "metric_report": 5,
-            "deliverable": 1,
-            "iteration_summary": 1,
-        },
-        "expected_test_files": ["tests/unit/pagination/test_cursor.py"],
-        "ruff_rule": None,
-        "ruff_before": None,
-    },
-}
+
+def load_task_config(yaml_path: Path) -> dict[str, Any]:
+    """Extract stage_count and expected_reports from a task YAML file."""
+    try:
+        import yaml
+    except ImportError:
+        print("ERROR: pyyaml required for --task-yaml. Install with: pip install pyyaml", file=sys.stderr)
+        sys.exit(1)
+
+    data = yaml.safe_load(yaml_path.read_text())
+    if not isinstance(data, dict):
+        print(f"Invalid task YAML: top-level must be a mapping, got {type(data).__name__}", file=sys.stderr)
+        sys.exit(1)
+
+    stages = data.get("stages", [])
+    expected_reports: dict[str, int] = {}
+    for stage in stages:
+        for rtype, count in stage.get("expected_reports", {}).items():
+            expected_reports[rtype] = expected_reports.get(rtype, 0) + count
+
+    return {
+        "stage_count": len(stages),
+        "expected_reports": expected_reports,
+        "expected_test_files": data.get("expected_test_files", []),
+        "ruff_rule": data.get("ruff_rule"),
+        "ruff_before": data.get("ruff_before"),
+    }
 
 
 def _pipeline_id_from_db(db_path: str) -> str | None:
@@ -163,7 +68,6 @@ def _pipeline_id_from_db(db_path: str) -> str | None:
 
     conn = sqlite3.connect(db_path)
     try:
-        # Pick the pipeline with the most stages — that's the main task pipeline
         row = conn.execute(
             """
             SELECT p.pipeline_id
@@ -180,23 +84,13 @@ def _pipeline_id_from_db(db_path: str) -> str | None:
     return row[0] if row else None
 
 
-def _score(verdicts: list[Verdict]) -> dict:
-    tiers = {"structural": 0, "output": 0, "process": 0}
-    for v in verdicts:
-        if v.passed:
-            tiers[v.tier] += 1
-    total = sum(tiers.values())
-    return {
-        "by_tier": tiers,
-        "total_passed": total,
-        "total_checks": len(verdicts),
-        "score": round(total / max(1, len(verdicts)), 2),
-    }
+def _verdict_to_check_result(v: Verdict) -> CheckResult:
+    return CheckResult(tier=v.tier, check=v.check, passed=v.passed, detail=v.detail, evidence=v.evidence)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="pipeflow-mcp agent test verifier")
-    parser.add_argument("--task", required=True, help="Task name (e.g. coverage-config)")
+    parser.add_argument("--task-yaml", type=Path, required=True, help="Path to task YAML — auto-extracts stage_count and expected_reports")
     parser.add_argument("--db-path", default=None, help="SQLite DB path (default: PIPEFLOW_DB_PATH env)")
     parser.add_argument("--results-dir", default=None, help="Directory to write verdict.json")
     parser.add_argument("--project-root", default=".", help="Project root for resolving relative file paths in verifiers")
@@ -208,12 +102,10 @@ def main() -> None:
         sys.exit(1)
 
     project_root = Path(args.project_root).resolve()
+    config = load_task_config(args.task_yaml)
+    task_name = args.task_yaml.stem
 
-    config = TASK_CONFIG.get(args.task)
-    if config is None:
-        print(f"Unknown task: {args.task}. Valid: {list(TASK_CONFIG)}", file=sys.stderr)
-        sys.exit(1)
-
+    start_ts = time.monotonic()
     pid = _pipeline_id_from_db(db_path)
     verdicts: list[Verdict] = []
 
@@ -234,29 +126,50 @@ def main() -> None:
         verdicts.append(check_ruff_violations_reduced(config["ruff_rule"], config.get("ruff_before", 9999), project_root=project_root))
         verdicts.append(check_ruff_format_clean(project_root))
 
-    score = _score(verdicts)
+    # Tier 3: Agent self-evaluation (advisory, not a pass/fail check)
+    tier3_self_eval = None
+    if pid:
+        try:
+            from e2e.bench.harness.self_eval import extract_self_eval
 
-    report = {
-        "task": args.task,
-        "pipeline_id": pid,
-        "db_path": db_path,
-        "verdicts": [v.to_dict() for v in verdicts],
-        "score": score,
-    }
+            tier3_self_eval = extract_self_eval(db_path, pid)
+        except Exception as exc:
+            print(f"  [tier3] self-eval extraction failed: {exc}", file=sys.stderr)
+
+    elapsed = int(time.monotonic() - start_ts)
+
+    # Build VerdictReport
+    tier1 = [_verdict_to_check_result(v) for v in verdicts if v.tier == "structural"]
+    tier2 = [_verdict_to_check_result(v) for v in verdicts if v.tier == "output"]
+    total_passed = sum(1 for v in verdicts if v.passed)
+    score = round(total_passed / max(1, len(verdicts)), 2)
+    status = "pass" if score >= 0.8 else "fail"
+
+    report = VerdictReport(
+        layer="agent",
+        task_id=task_name,
+        pipeline_id=pid,
+        status=status,
+        score=score,
+        duration_s=elapsed,
+        tier1_structural=tier1,
+        tier2_output=tier2,
+        tier3_self_eval=tier3_self_eval,
+        metadata={"db_path": db_path},
+    )
 
     if args.results_dir:
         results_path = Path(args.results_dir) / "verdict.json"
-        results_path.parent.mkdir(parents=True, exist_ok=True)
-        results_path.write_text(json.dumps(report, indent=2, ensure_ascii=False))
+        report.write(results_path)
         print(f"Verdict written to {results_path}")
 
     # Print summary
-    print(f"\nTask: {args.task}")
+    print(f"\nTask: {task_name}")
     print(f"Pipeline: {pid or 'NOT FOUND'}")
-    print(f"Score: {score['score']:.0%} ({score['total_passed']}/{score['total_checks']} passed)")
+    print(f"Score: {score:.0%} ({total_passed}/{len(verdicts)} passed)")
     for v in verdicts:
-        status = "✓" if v.passed else "✗"
-        print(f"  {status} [{v.tier}] {v.check}: {v.detail}")
+        mark = "✓" if v.passed else "✗"
+        print(f"  {mark} [{v.tier}] {v.check}: {v.detail}")
 
 
 if __name__ == "__main__":

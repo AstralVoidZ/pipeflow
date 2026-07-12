@@ -1,0 +1,19 @@
+name: T05-fail-retry
+level: L2
+category: fsm
+stages:
+  - name: fail-and-retry
+    prompt: |
+      Create a pipeline named "retry-test" with one stage named "flaky" and `max_retries=2`.
+
+      Start the stage.
+
+      Fail the stage with `action="fail"` and `error="simulated failure"`.
+
+      Retry the stage with `action="retry"`.
+
+      Complete the stage with `action="complete"` and `result={"fixed": true}`.
+
+      Use `pipeflow_create` with a YAML spec that includes `max_retries: 2` on the stage. After each transition, you can optionally call `pipeflow_get_state` to verify the state.
+    expected_reports:
+      reflection: 1

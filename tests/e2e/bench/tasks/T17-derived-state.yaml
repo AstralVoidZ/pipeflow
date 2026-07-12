@@ -1,0 +1,29 @@
+name: T17-derived-state
+level: L5
+category: pagination
+stages:
+  - name: state-always-derived
+    prompt: |
+      Create a pipeline named "derived-test" with 3 stages: "a", "b", "c".
+
+      Start and complete "a" with `result={"v": 1}`.
+
+      Start "b" (leave running — do not complete it).
+
+      Check `pipeflow_get_state` — must be 'in_progress'.
+
+      Fail "b" with `error="test failure"`.
+
+      Check `pipeflow_get_state` — must be 'failed' (derived from one failed stage).
+
+      Skip "b" using `pipeflow_stage_advance` with `action="skip"`.
+
+      Check `pipeflow_get_state` — must be 'in_progress' (a=succeeded, b=skipped, c=pending).
+
+      Start and complete "c" with `result={"v": 3}`.
+
+      Check `pipeflow_get_state` — must be 'completed'.
+
+      Verify the final state matches the derived logic at every step. The pipeline state is always derived from stage states, never stored as the source of truth.
+    expected_reports:
+      decision: 1

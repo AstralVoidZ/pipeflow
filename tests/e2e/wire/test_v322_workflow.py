@@ -248,10 +248,9 @@ async def test_02_full_stage_lifecycle_with_reports(tmp_path: Path, yaml_spec: s
 async def test_03_failure_retry_skip_path(tmp_path: Path, yaml_spec: str) -> None:
     """§6.3 failed BLOCKS + §6.4 retry: stage 3 fails, blocks stage 4, retry→complete unblocks.
 
-    FSM valid transitions (v3.2 §2.2): start(pending→running), complete(running→succeeded),
-    fail(running→failed), retry(failed→running), skip(pending→skipped). Note `skip` is only
-    valid from `pending` (not from `failed`); a failed stage is unblocked by retrying to
-    succeeded, or by reset→pending→skip.
+    FSM valid transitions (v3.2 §2.2 + RFC-004 §6.3): start(pending→running),
+    complete(running→succeeded), fail(running→failed), skip(pending→skipped),
+    skip(running→skipped), retry(failed→running), skip(failed→skipped).
     """
     params = server_params(tmp_path, "workflow")
     async with stdio_client(params) as (r, w), ClientSession(r, w) as session:

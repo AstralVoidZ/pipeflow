@@ -21,8 +21,8 @@ def test_append_to_existing_pipeline(tmp_db: str) -> None:
         tmp_db,
         "ml-exp",
         [{"name": "ingest"}, {"name": "train"}],
-    )
-    new = append_stage(tmp_db, p.pipeline_id, {"name": "evaluate"})
+    ).pipeline
+    new = append_stage(tmp_db, p.pipeline_id, {"name": "evaluate"}).stage
     assert new.ordinal == 2
     assert new.state == StageState.PENDING
 
@@ -65,7 +65,7 @@ def test_append_to_empty_pipeline(tmp_db: str) -> None:
     finally:
         conn.close()
 
-    new = append_stage(tmp_db, "no-stages", {"name": "first"})
+    new = append_stage(tmp_db, "no-stages", {"name": "first"}).stage
     assert new.ordinal == 0
 
 
@@ -77,14 +77,14 @@ def test_append_to_nonexistent_pipeline(tmp_db: str) -> None:
 def test_append_to_soft_deleted_pipeline(tmp_db: str) -> None:
     from pipeflow_mcp.orchestration.delete import delete_pipeline
 
-    p = create_pipeline(tmp_db, "x", [{"name": "a"}])
+    p = create_pipeline(tmp_db, "x", [{"name": "a"}]).pipeline
     delete_pipeline(tmp_db, p.pipeline_id)
     with pytest.raises(PipelineNotFound):
         append_stage(tmp_db, p.pipeline_id, {"name": "b"})
 
 
 def test_append_without_name_rejected(tmp_db: str) -> None:
-    p = create_pipeline(tmp_db, "x", [{"name": "a"}])
+    p = create_pipeline(tmp_db, "x", [{"name": "a"}]).pipeline
     with pytest.raises(AppendInputInvalid) as exc:
         append_stage(tmp_db, p.pipeline_id, {"prompt": "no name"})
     assert any("name" in e for e in exc.value.errors)

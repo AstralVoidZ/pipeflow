@@ -1,0 +1,17 @@
+name: T08-ordinal-violation
+level: L3
+category: ordinal
+stages:
+  - name: cross-stage-ordinal
+    prompt: |
+      Create a pipeline named "ordinal-test" with 2 stages: "prep" and "build".
+
+      Attempt to start "build" before starting "prep" — this should fail with a `StageOrderViolation` error. This is expected; do not treat it as a failure.
+
+      Then start and complete "prep", and start "build".
+
+      Verify both stages are in the correct state by calling `pipeflow_get_state` or `pipeflow_get_snapshot`.
+
+      The key point: you must handle the expected error from the first `start` attempt on "build", then proceed correctly by completing "prep" first.
+    expected_reports:
+      decision: 1

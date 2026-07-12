@@ -18,7 +18,7 @@ from pipeflow_mcp.storage.db import connect
 
 
 def test_reset_returns_stages_to_pending(tmp_db: str) -> None:
-    p = create_pipeline(tmp_db, "x", [{"name": "a"}, {"name": "b"}])
+    p = create_pipeline(tmp_db, "x", [{"name": "a"}, {"name": "b"}]).pipeline
     conn = connect(tmp_db)
     try:
         stages = stage_dao.list_by_pipeline(conn, p.pipeline_id)
@@ -41,7 +41,7 @@ def test_reset_returns_stages_to_pending(tmp_db: str) -> None:
 
 
 def test_reset_appends_event(tmp_db: str) -> None:
-    p = create_pipeline(tmp_db, "x", [{"name": "a"}])
+    p = create_pipeline(tmp_db, "x", [{"name": "a"}]).pipeline
     conn = connect(tmp_db)
     try:
         reset_pipeline(tmp_db, p.pipeline_id)
@@ -53,7 +53,7 @@ def test_reset_appends_event(tmp_db: str) -> None:
 
 def test_reset_preserves_annotations(tmp_db: str) -> None:
     """Decision records (annotations) MUST survive reset (v3.2 §6.9)."""
-    p = create_pipeline(tmp_db, "x", [{"name": "a"}])
+    p = create_pipeline(tmp_db, "x", [{"name": "a"}]).pipeline
     conn = connect(tmp_db)
     try:
         stages = stage_dao.list_by_pipeline(conn, p.pipeline_id)
@@ -80,7 +80,7 @@ def test_reset_preserves_reports(tmp_db: str) -> None:
     """Report audit rows MUST survive reset (v3.2 §6.9)."""
     from pipeflow_mcp.models import Report
 
-    p = create_pipeline(tmp_db, "x", [{"name": "a"}])
+    p = create_pipeline(tmp_db, "x", [{"name": "a"}]).pipeline
     conn = connect(tmp_db)
     try:
         stages = stage_dao.list_by_pipeline(conn, p.pipeline_id)
@@ -110,7 +110,7 @@ def test_reset_preserves_reports(tmp_db: str) -> None:
 
 def test_reset_preserves_prior_events(tmp_db: str) -> None:
     """Old events remain; only a NEW `type='reset'` is appended."""
-    p = create_pipeline(tmp_db, "x", [{"name": "a"}])
+    p = create_pipeline(tmp_db, "x", [{"name": "a"}]).pipeline
     conn = connect(tmp_db)
     try:
         stages = stage_dao.list_by_pipeline(conn, p.pipeline_id)

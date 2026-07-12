@@ -1,0 +1,24 @@
+name: T13-fail-skip-recovery
+level: L4
+category: multi-stage
+stages:
+  - name: failed-skip-recovery
+    prompt: |
+      Create a pipeline named "resilient-pipeline" with 3 stages:
+      1. "extract" with prompt="Extract raw data"
+      2. "enrich" with prompt="Enrich with external API" and `max_retries=1`
+      3. "publish" with prompt="Publish final output"
+
+      Start and complete "extract" with `result={"records": 50}`.
+
+      Start "enrich", then fail it with `error="API unavailable"`.
+
+      Retry "enrich", then fail it again with `error="API still unavailable"`.
+
+      Skip "enrich" to unblock "publish" — use `pipeflow_stage_advance` with `action="skip"`.
+
+      Start and complete "publish" with `result={"published": true}`.
+
+      Verify the pipeline is 'completed' with 'enrich' in 'skipped' state by calling `pipeflow_get_snapshot`.
+    expected_reports:
+      reflection: 1

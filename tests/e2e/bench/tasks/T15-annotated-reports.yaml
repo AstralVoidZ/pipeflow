@@ -1,0 +1,27 @@
+name: T15-annotated-reports
+level: L4
+category: multi-stage
+stages:
+  - name: annotated-with-reports
+    prompt: |
+      Create a pipeline named "full-lifecycle" with 2 stages:
+      1. "analyze" with prompt="Analyze input data" and `expected_reports={"metric_report": 1, "reflection": 1}`
+      2. "deliver" with prompt="Deliver results" and `expected_reports={"deliverable": 1}`
+
+      Start and complete "analyze" with `result={"findings": 3}`.
+
+      Annotate "analyze" with `key="approach"` and `data={"method": "statistical"}` using `pipeflow_annotation_upsert`.
+
+      Submit a metric_report for "analyze" with `payload={"name": "accuracy", "value": 0.92, "iteration": 1}` using `pipeflow_report_submit`.
+
+      Submit a reflection for "analyze" with `payload={"topic": "data quality", "insights": ["need more data"], "action_items": ["collect more"]}` using `pipeflow_report_submit`.
+
+      Start and complete "deliver" with `result={"delivered": true}`.
+
+      Submit a deliverable for "deliver" with `payload={"name": "report", "artifact_path": "output/report.pdf", "description": "Final analysis report"}` using `pipeflow_report_submit`.
+
+      Take a snapshot using `pipeflow_get_snapshot` and verify all data is present.
+
+      Verify pipeline is 'completed'.
+    expected_reports:
+      decision: 1

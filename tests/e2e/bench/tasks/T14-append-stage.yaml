@@ -1,0 +1,25 @@
+name: T14-append-stage
+level: L4
+category: multi-stage
+stages:
+  - name: append-to-running
+    prompt: |
+      Create a pipeline named "extend-pipeline" with 2 stages:
+      1. "setup" with prompt="Initialize environment"
+      2. "execute" with prompt="Run main task"
+
+      Start and complete "setup" with `result={"env": "ready"}`.
+
+      Start and complete "execute" with `result={"output": "done"}`.
+
+      The pipeline should now be 'completed'.
+
+      Append a new stage "cleanup" with prompt="Clean up resources" using `pipeflow_stage_append`.
+
+      The pipeline should now be back to 'in_progress' (derived from completed stages + new pending stage).
+
+      Start and complete "cleanup" with `result={"cleaned": true}`.
+
+      Verify the pipeline is 'completed' with all 3 stages succeeded by calling `pipeflow_get_snapshot`.
+    expected_reports:
+      decision: 1

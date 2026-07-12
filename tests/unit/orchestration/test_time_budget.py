@@ -1,15 +1,15 @@
-"""Unit tests for `orchestration.time_budget`."""
+"""Unit tests for `core.time_budget` (re-exported via orchestration.time_budget)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from pipeflow_mcp.fsm import states as _s
-from pipeflow_mcp.orchestration.time_budget import (
+from pipeflow_mcp.core.time_budget import (
     check_within_budget,
     elapsed_seconds,
     time_status,
 )
+from pipeflow_mcp.fsm import states as _s
 
 
 def _now() -> datetime:

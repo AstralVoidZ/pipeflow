@@ -1,0 +1,15 @@
+name: T03-delete-verify
+level: L1
+category: crud
+stages:
+  - name: delete-and-verify
+    prompt: |
+      Create a pipeline named "temp-work" with stage "cleanup".
+
+      Delete the pipeline using `pipeflow_delete`.
+
+      Then list pipelines and verify "temp-work" does not appear.
+
+      Check history using `pipeflow_history` to confirm the create event still exists (soft delete preserves history).
+    expected_reports:
+      decision: 2

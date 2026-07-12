@@ -1,0 +1,24 @@
+name: T11-reset-audit
+level: L4
+category: reset
+stages:
+  - name: reset-preserves-audit
+    prompt: |
+      Create a pipeline named "reset-audit" with one stage named "work".
+
+      Start and complete the stage with `result={"v": 1}`.
+
+      Add an annotation with `key="decision"` and `data={"choice": "A"}` using `pipeflow_annotation_upsert`.
+
+      Submit a report with `report_type="reflection"` and `payload={"topic": "approach", "insights": ["worked well"], "action_items": ["refine"]}` using `pipeflow_report_submit`.
+
+      Reset the pipeline using `pipeflow_reset`.
+
+      Verify:
+      1. The stage is back to 'pending' state
+      2. The pipeline state is 'init' (derived from all stages pending)
+      3. The annotation still exists (call `pipeflow_annotation_get` with `key="decision"`)
+      4. The report still exists (call `pipeflow_report_list`)
+      5. A reset event was appended (call `pipeflow_history` — events should include the original create/transition events PLUS a reset event, not replacing them)
+    expected_reports:
+      decision: 1

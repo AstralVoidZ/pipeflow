@@ -30,9 +30,9 @@ def _load_modules() -> None:
     advance.py no longer has core fallback paths — retry_limit,
     time_budget, and result_validation always go through the hook bus.
     """
-    import pipeflow_mcp.orchestration.advance as _advance
+    from pipeflow_mcp.core.context import hook_bus_var
 
-    if _advance._hook_bus is not None:
+    if hook_bus_var.get() is not None:
         return  # already wired
 
     from pipeflow_mcp.modules.hooks import HookBus
@@ -42,4 +42,4 @@ def _load_modules() -> None:
     hook_bus = HookBus()
     PolicyModule().register(hook_bus)
     ValidateModule().register(hook_bus)
-    _advance._hook_bus = hook_bus
+    hook_bus_var.set(hook_bus)

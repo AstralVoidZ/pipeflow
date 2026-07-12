@@ -1,0 +1,20 @@
+name: T12-three-stage-sequential
+level: L4
+category: multi-stage
+stages:
+  - name: sequential-pipeline
+    prompt: |
+      Create a pipeline named "seq-pipeline" with 3 stages:
+      1. "fetch" with prompt="Fetch data from source"
+      2. "transform" with prompt="Transform the fetched data"
+      3. "load" with prompt="Load transformed data to destination"
+
+      Start and complete "fetch" with `result={"rows": 100}`.
+
+      Start and complete "transform" with `result={"output_rows": 95}`.
+
+      Start and complete "load" with `result={"loaded": 95}`.
+
+      Verify the pipeline state is 'completed' and all stages are 'succeeded' by calling `pipeflow_get_snapshot`.
+    expected_reports:
+      decision: 1

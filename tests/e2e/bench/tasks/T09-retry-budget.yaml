@@ -1,0 +1,21 @@
+name: T09-retry-budget
+level: L3
+category: retry
+stages:
+  - name: retry-budget-exhaustion
+    prompt: |
+      Create a pipeline named "budget-test" with one stage named "unstable" and `max_retries=1`.
+
+      Start the stage.
+
+      Fail the stage with `action="fail"` and `error="first failure"`.
+
+      Retry the stage with `action="retry"`.
+
+      Fail the stage again with `action="fail"` and `error="second failure"`.
+
+      Attempt to retry again — this should fail because the retry budget is exhausted (`max_retries=1` means only 1 retry is allowed). This error is expected; do not treat it as a task failure.
+
+      Verify the stage remains in 'failed' state and the pipeline is 'failed' by calling `pipeflow_get_state`.
+    expected_reports:
+      reflection: 1

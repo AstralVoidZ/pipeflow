@@ -12,6 +12,9 @@ from pipeflow_mcp.models import Pipeline, PipelineState, Stage, StageState
 from pipeflow_mcp.storage.dao import pipeline as pipeline_dao
 from pipeflow_mcp.storage.dao import stage as stage_dao
 from pipeflow_mcp.storage.db import connect, init_db
+from tests.helpers.report_schemas import auto_register_schemas  # noqa: F401 — autouse fixture
+
+MOCK_DB_PATH = "/dev/null"
 
 
 @pytest.fixture(autouse=True)
@@ -22,6 +25,16 @@ def _reset_fsm_singleton() -> None:
     from pipeflow_mcp.fsm import reset as fsm_reset
 
     fsm_reset()
+
+
+@pytest.fixture(autouse=True)
+def _reset_hook_bus() -> None:
+    """Reset the ContextVar hook bus before each test so prior tests'
+    hook bus does not leak into later tests.
+    """
+    from pipeflow_mcp.core.context import hook_bus_var
+
+    hook_bus_var.set(None)
 
 
 @pytest.fixture

@@ -6,24 +6,10 @@ deliverable path-traversal rejection.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 
 from pipeflow_mcp.errors import ReportSchemaValidationError, ReportTypeUnknown
-from pipeflow_mcp.spec import report_registry, validate_payload
-
-
-@pytest.fixture(autouse=True)
-def _register_builtins() -> None:
-    report_registry._reset_for_testing()
-    schema_dir = Path("src/pipeflow_mcp/modules/report/schemas")
-    for p in sorted(schema_dir.glob("*.json")):
-        report_registry.register(p.stem, json.loads(p.read_text()))
-    yield
-    report_registry._reset_for_testing()
-
+from pipeflow_mcp.spec import validate_payload
 
 # --- decision ---
 

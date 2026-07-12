@@ -22,7 +22,7 @@ def test_create_multi_stage(tmp_db: str) -> None:
             {"name": "evaluate", "expected_reports": {"metric_report": 1}},
         ],
         metadata={"run": "ml-exp", "iteration": 1},
-    )
+    ).pipeline
     assert p.name == "ml-exp"
     assert p.state == PipelineState.INIT
 
@@ -130,12 +130,12 @@ def test_create_iteration_strictly_increasing(tmp_db: str, with_pipeline) -> Non
         "next",
         [{"name": "x"}],
         metadata={"run": "ml-exp", "iteration": 4},
-    )
+    ).pipeline
     assert p.name == "next"
 
 
 def test_create_without_metadata(tmp_db: str) -> None:
-    p = create_pipeline(tmp_db, "x", [{"name": "a"}], metadata=None)
+    p = create_pipeline(tmp_db, "x", [{"name": "a"}], metadata=None).pipeline
     assert p.metadata == {}
 
 
@@ -146,7 +146,7 @@ def test_lifecycle_create_from_yaml_valid(tmp_db: str) -> None:
     yaml_text = (
         "name: yaml-pipeline\nstages:\n  - name: ingest\n  - name: train\n  - name: evaluate\n"
     )
-    p = create_pipeline(tmp_db, yaml_spec=yaml_text)
+    p = create_pipeline(tmp_db, yaml_spec=yaml_text).pipeline
     assert p.name == "yaml-pipeline"
     assert p.state == PipelineState.INIT
 
@@ -170,7 +170,7 @@ def test_lifecycle_create_from_yaml_valid(tmp_db: str) -> None:
 
 def test_lifecycle_create_yaml_metadata_persisted(tmp_db: str) -> None:
     yaml_text = "name: yaml-meta\nstages:\n  - name: only\nmetadata:\n  run: r1\n  iteration: 7\n"
-    p = create_pipeline(tmp_db, yaml_spec=yaml_text)
+    p = create_pipeline(tmp_db, yaml_spec=yaml_text).pipeline
     assert p.metadata == {"run": "r1", "iteration": 7}
 
     conn = connect(tmp_db)

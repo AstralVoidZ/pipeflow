@@ -1,0 +1,21 @@
+name: T16-idempotent-advance
+level: L5
+category: idempotent
+stages:
+  - name: idempotent-no-op
+    prompt: |
+      Create a pipeline named "idempotency-test" with one stage named "stable".
+
+      Start the stage.
+
+      Complete the stage with `result={"done": true}`.
+
+      Now call `pipeflow_stage_advance` with `action="complete"` again on the same stage (which is already in 'succeeded' state).
+
+      This should be idempotent — no error, no duplicate event. The call should succeed silently.
+
+      Verify there are exactly 2 transition events (start + complete), not 3, by calling `pipeflow_history`.
+
+      Also verify the pipeline state is still 'completed' by calling `pipeflow_get_state`.
+    expected_reports:
+      decision: 1

@@ -1,0 +1,15 @@
+name: T04-start-complete
+level: L2
+category: fsm
+stages:
+  - name: start-and-complete
+    prompt: |
+      Create a pipeline named "simple-task" with one stage named "work".
+
+      Start the stage using `pipeflow_stage_advance` with `action="start"`.
+
+      Complete the stage using `pipeflow_stage_advance` with `action="complete"` and `result={"status": "done"}`.
+
+      Verify the pipeline state is 'completed' by calling `pipeflow_get_state`.
+    expected_reports:
+      decision: 1

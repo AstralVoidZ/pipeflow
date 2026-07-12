@@ -85,13 +85,13 @@ def check_all_stages_terminal(db_path: str, pipeline_id: str) -> Verdict:
 
 
 def check_events_complete(db_path: str, pipeline_id: str, stage_count: int) -> Verdict:
-    """Verify events table has expected minimum events (1 CREATE + 2×N TRANSITION)."""
+    """Verify entries table has expected minimum events (1 CREATE + 2×N TRANSITION)."""
     import sqlite3
 
     conn = sqlite3.connect(db_path)
     try:
         row = conn.execute(
-            "SELECT COUNT(*) FROM events WHERE pipeline_id=?",
+            "SELECT COUNT(*) FROM entries WHERE pipeline_id=?",
             (pipeline_id,),
         ).fetchone()
         total = row[0] if row else 0
@@ -117,7 +117,7 @@ def check_reports_submitted(
     conn = sqlite3.connect(db_path)
     try:
         rows = conn.execute(
-            "SELECT report_type, COUNT(*) FROM reports WHERE pipeline_id=? GROUP BY 1",
+            "SELECT report_type, COUNT(*) FROM entries WHERE pipeline_id=? AND entry_type='report' GROUP BY 1",
             (pipeline_id,),
         ).fetchall()
     finally:

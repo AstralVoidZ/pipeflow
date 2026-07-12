@@ -98,10 +98,10 @@ class TestCliArgParsing:
         ):
             run()  # should not raise SystemExit
 
-    def test_flag_like_value_after_equals_sign_accepted(
+    def test_flag_like_value_rejected_at_cli(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """--db-path=--starts-with-dash is valid argparse syntax."""
+        """--db-path=--starts-with-dash is rejected by _validate_path in run()."""
         test_args = ["pipeflow-mcp", "--db-path=--starts-with-dash"]
 
         from pipeflow_mcp.__main__ import run
@@ -110,9 +110,6 @@ class TestCliArgParsing:
             patch.object(sys, "argv", test_args),
             patch("pipeflow_mcp.__main__.configure_logging"),
             patch("pipeflow_mcp.__main__.main"),
+            pytest.raises(RuntimeError, match="looks like a CLI flag"),
         ):
             run()
-
-        # argparse allows the = form even for flag-like values.
-        # config.py validation will then reject this path when main() runs.
-        assert os.environ["PIPEFLOW_DB_PATH"] == "--starts-with-dash"

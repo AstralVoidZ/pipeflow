@@ -26,7 +26,7 @@ VALID_SCHEMA = {
 
 
 def test_create_with_valid_schema_succeeds(tmp_db: str) -> None:
-    p = create_pipeline(tmp_db, "valid-schema", [{"name": "s1", "result_schema": VALID_SCHEMA}])
+    p = create_pipeline(tmp_db, "valid-schema", [{"name": "s1", "result_schema": VALID_SCHEMA}]).pipeline
     assert p.pipeline_id
 
 
@@ -46,7 +46,7 @@ def test_create_with_invalid_type_schema_rejected(tmp_db: str) -> None:
 
 
 def _seed(tmp_db: str) -> str:
-    p = create_pipeline(tmp_db, "seed", [{"name": "s1"}])
+    p = create_pipeline(tmp_db, "seed", [{"name": "s1"}]).pipeline
     return p.pipeline_id
 
 

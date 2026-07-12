@@ -1,0 +1,27 @@
+name: T19-cursor-pagination
+level: L5
+category: annotation
+stages:
+  - name: cursor-consistency
+    prompt: |
+      Create 5 pipelines: "page-1", "page-2", "page-3", "page-4", "page-5".
+
+      Each pipeline has one stage named "task".
+
+      Use `pipeflow_list` with `limit=2` to get the first page.
+
+      Extract the `next_cursor` from the response.
+
+      Use the cursor to get the second page (`limit=2`).
+
+      Extract the cursor and get the third page (`limit=2`).
+
+      Verify:
+      1. Total count across all pages is 5
+      2. No pipeline_id appears in more than one page
+      3. The third page has exactly 1 item
+      4. All 5 pipeline_ids are accounted for
+
+      Use `pipeflow_create` five times (each with a YAML spec for one pipeline). Then paginate through all results using the cursor-based pagination.
+    expected_reports:
+      decision: 1

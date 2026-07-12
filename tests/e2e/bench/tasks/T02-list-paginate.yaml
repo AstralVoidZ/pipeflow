@@ -1,0 +1,16 @@
+name: T02-list-paginate
+level: L1
+category: crud
+stages:
+  - name: list-with-pagination
+    prompt: |
+      Create 3 pipelines:
+      1. Named "alpha" with stage "step1"
+      2. Named "beta" with stage "step2"
+      3. Named "gamma" with stage "step3"
+
+      Then list pipelines with `limit=2`. Get the `next_cursor` from page 1 and fetch page 2. Verify `total_count` is 3 and all 3 pipelines appear.
+
+      Use `pipeflow_create` three times (each with a YAML spec for one pipeline). Then call `pipeflow_list` with `limit=2` to get the first page, extract the cursor, and call `pipeflow_list` again with the cursor to get the second page.
+    expected_reports:
+      decision: 1
