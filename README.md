@@ -28,11 +28,11 @@
 
 | 指标 | 值 |
 |---|---|
-| 版本 | v0.1.0 |
+| 版本 | v0.2.0 |
 | MCP 工具 | 16 个 `pipeflow_*`，2 declare · 1 state_advance · 4 read · 3 annotation · 2 report · 3 dashboard · 1 health |
-| 测试 | 584 passing，unit + integration + e2e + stdio smoke |
+| 测试 | 966 passing (unit + integration) + 62 wire e2e，覆盖率 92%+ |
 | 静态检查 | `ruff` ✅ · `mypy --strict` ✅ |
-| Python | 3.11 - 3.14，运行时最低 3.11，CI 矩阵 3.13 + 3.14 |
+| Python | 3.14（`.python-version` 固定），CI 矩阵 3.13 + 3.14 |
 | 存储 | SQLite WAL，**单写者假设**，多进程并发写不在设计范围内 |
 
 ---
@@ -125,7 +125,7 @@ Server 通过 stdio 监听 JSON-RPC，**stdout 保留给 JSON-RPC，所有日志
 
 ## 配置
 
-> **`pipeflow-mcp` 不接受任何 CLI 参数**，无 `--db-path` 之类的 flag。所有配置通过环境变量传入，客户端在 MCP server 配置的 `env` 块里设置即可。误传 `--db-path` 只会在 cwd 留下一个同名空文件。
+> **`pipeflow-mcp`** 接受 `--db-path` 和 `--export-dir` CLI 参数（优先于环境变量），其余配置通过环境变量传入。
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
@@ -133,6 +133,8 @@ Server 通过 stdio 监听 JSON-RPC，**stdout 保留给 JSON-RPC，所有日志
 | `PIPEFLOW_EXPORT_DIR` | `~/.pipeflow_mcp/exports/` | `pipeflow_report_export` 写入根，白名单校验 |
 | `PIPEFLOW_LOG_LEVEL` | `INFO` | 日志级别，`DEBUG` / `INFO` / `WARNING` / `ERROR` |
 | `PIPEFLOW_LOG_FORMAT` | `text` | stderr 日志格式，设为 `json` 切换为结构化 JSON lines，字段 `timestamp / level / logger / message / request_id / pipeline_id / stage_id / tool` |
+| `PIPEFLOW_MODULES` | `validate,policy,report,view` | 启用模块（逗号分隔），`view` 模块注册 `pipeflow_report_export` 工具 |
+| `PIPEFLOW_RATE_LIMIT` | `60` | 每工具每分钟调用上限，`0` 禁用限流 |
 
 所有日志写入 stderr，stdout 保留给 JSON-RPC 通信。
 
@@ -143,15 +145,22 @@ Server 通过 stdio 监听 JSON-RPC，**stdout 保留给 JSON-RPC，所有日志
 5 层严格单向依赖：
 
 ```
-protocol (MCP tools / server.py)
+protocol (MCP tools / server.py + tool_dispatch.py)
    → view layer (Pydantic v2 view models, extra='forbid')
       → persistence orchestration (orchestration/ — advance, create, append, reset, delete, snapshot, annotate, reports, queries, ...)
          → { FSM layer (fsm/machine.py) , Spec layer (yaml_parser, report_registry, result_validator) }
-            → data contract layer (models/*.py — dataclasses only)
-               → error layer (errors/*.py)
+            → core layer (core/ — pure functions: time_budget, context HookBusProtocol)
+               → data contract layer (models/*.py — dataclasses only)
+                  → error layer (errors/*.py)
 ```
 
-侧模块，`storage/` (DB + DAO + migrations) · `pagination/` (cursor codec) · `export/` (Jinja2 + 8 模板) · `tools/` (16 薄封装) · `config.py` (env + logging)。
+横切子系统：
+- **模块系统** (`modules/`) — `Module` Protocol + `HookBus`，4 个内置模块：validate / policy / report / view
+- **中间件** (`middleware.py`) — 请求 ID 注入 + token-bucket 限流，`RateLimiter` Protocol 可替换
+- **ISP Resources** (`resources/`) — 12 个 MCP Resource 端点，agent 自发现
+- **存储** (`storage/`) — DB + DAO + migrations，v0.5.0 unified entries 表
+- **分页** (`pagination/`) — cursor 编解码
+- **导出** (`export/`) — Jinja2 HTML 仪表盘
 
 ### 不变量
 
@@ -161,7 +170,9 @@ protocol (MCP tools / server.py)
 4. **`user_version` 降级拒绝**，永不静默 forward-migrate，启动时抛 `RuntimeError` 是正确行为
 5. **Annotation 列表不含 `data`**，list 返回 `AnnotationSummary`，`data` 只能通过 `get` 取得
 6. **`reset` append-only**，保留 annotations + reports + 历史 events，只追加 `type='reset'` event
-7. **View 单向投影**，`tools → views → models` 是唯一允许方向，反向 import 被 `test_views_have_no_dao_imports` 强制禁止
+7. **View 单向投影**，`tools → views → models` 是唯一允许方向，反向 import 被 AST 守卫测试强制禁止
+8. **`core/` 无重导入**，core 层不 import orchestration / modules / storage / tools / spec，AST 守卫测试验证
+9. **Unified entries 表**，events / annotations / reports 统一存储在 entries 表，无独立表
 
 ---
 
