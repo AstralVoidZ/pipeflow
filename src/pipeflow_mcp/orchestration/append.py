@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from pipeflow_mcp.errors import AppendInputInvalid, PipelineNotFound
 from pipeflow_mcp.models import (
+    AppendResult,
     Event,
     EventType,
     Stage,
@@ -30,7 +31,7 @@ def append_stage(
     db_path: str,
     pipeline_id: str,
     stage: dict[str, Any],
-) -> Stage:
+) -> AppendResult:
     """Append a stage to the end of an existing pipeline.
 
     Rejects when:
@@ -39,6 +40,9 @@ def append_stage(
 
     The new stage's `ordinal` is `max(existing ordinals) + 1`. Default
     `max_retries=0`, `expected_reports={}` (v3.2 §3.5 / §6.4).
+
+    Returns:
+        AppendResult with the newly appended stage.
     """
     if not isinstance(stage, dict):
         raise AppendInputInvalid(errors=["stage must be a dict"])
@@ -82,6 +86,9 @@ def append_stage(
             result_schema=stage_input.result_schema,
             max_retries=stage_input.max_retries,
             expected_reports=dict(stage_input.expected_reports),
+            reads=stage_input.reads,
+            writes=stage_input.writes,
+            executor=stage_input.executor,
         )
         stage_dao.insert_many(conn, [new_stage])
 
@@ -99,7 +106,8 @@ def append_stage(
                 payload={"name": stage_input.name, "ordinal": next_ordinal},
                 reasoning=None,
                 timestamp=now,
+                source="",
             ),
         )
 
-        return new_stage
+        return AppendResult(stage=new_stage)

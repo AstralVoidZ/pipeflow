@@ -1,6 +1,6 @@
 [project]
 name = "pipeflow-mcp"
-version = "1.0.0"
+version = "0.2.0"
 description = "Pipeline MCP Server — state anchoring + dashboard for long-running agent tasks"
 readme = "README.md"
 license = { text = "MIT" }
@@ -87,6 +87,10 @@ strict = true
 warn_unused_ignores = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
+exclude = [
+    "tests/e2e/",
+    "scripts/",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

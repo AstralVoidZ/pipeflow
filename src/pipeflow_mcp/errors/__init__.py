@@ -1,6 +1,6 @@
 """Error types re-exports (v3.2 §7 alignment + cross-domain exceptions).
 
-Pipeline family: PipelineError base + 19 subclasses
+Pipeline family: PipelineError base + 20 subclasses
 Report family (2):    ReportError base + 2 subclasses
 YAML (1):             YAMLSpecError
 Cross-domain (3):     CursorFilterMismatch, InvalidCursor, DatabaseBusy
@@ -13,6 +13,7 @@ from pipeflow_mcp.errors.create import (
     CreateInputMissing,
 )
 from pipeflow_mcp.errors.pipeline import (
+    AdvanceInputInvalid,
     AnnotationInputInvalid,
     AnnotationNotFound,
     AppendInputInvalid,
@@ -50,6 +51,7 @@ __all__ = [
     "StageResultInvalid",  # §6.1 step 6 result shape validation
     "CreateInputInvalid",  # pipeline-input-validation
     "AppendInputInvalid",  # pipeline-input-validation
+    "AdvanceInputInvalid",  # advance-stage input validation
     "AnnotationInputInvalid",  # pipeline-input-validation
     "ShuttingDown",  # harden-pipeflow-operations graceful drain
     "DiskFull",  # SQLITE_FULL (13)

@@ -1,16 +1,11 @@
-"""View model for `pipeflow_get_state` responses.
-
-Projects `pipeflow_mcp.models.PipelineSummary` dataclass to a typed
-view with byte-for-byte equivalent JSON shape (D4 — `model_dump(mode='json')`
-must match the pre-change `dict[str, Any]` output).
-"""
+"""View model for `pipeflow_get_state` responses."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from pipeflow_mcp.views._base import FrozenModel, ViewError, _enum_value, _safe_get
-from pipeflow_mcp.views._primitives import StageSummaryView
+from pipeflow_mcp.views.stage_detail import StageDetailView
 
 __all__ = ["GetStateResponse"]
 
@@ -22,20 +17,30 @@ class GetStateResponse(FrozenModel):
     name: str
     state: str
     created_at: str
-    stages: list[StageSummaryView]
+    stages: list[StageDetailView]
 
     @classmethod
-    def from_domain(cls, obj: Any) -> GetStateResponse:
-        """Project a `PipelineSummary` dataclass (or compatible dict) into the view."""
+    def from_domain(
+        cls,
+        obj: Any,
+        transitions_map: dict[str, list[dict[str, Any]]] | None = None,
+    ) -> GetStateResponse:
+        """Project a PipelineDetail dataclass (or compatible dict) into the view.
+
+        When obj is a PipelineDetail dataclass, stages are StageDetail
+        dataclasses and StageDetailView.from_domain() handles the full
+        projection including executor.to_dict() normalization.
+
+        transitions_map maps stage_id → computed transitions list.
+        """
         try:
             stages_raw = _safe_get(obj, "stages", [])
             stages = [
-                StageSummaryView(
-                    stage_id=_safe_get(s, "stage_id"),
-                    name=_safe_get(s, "name"),
-                    state=_enum_value(_safe_get(s, "state")),
-                    ordinal=_safe_get(s, "ordinal"),
-                    iteration_num=_safe_get(s, "iteration_num", 0),
+                StageDetailView.from_domain(
+                    s,
+                    transitions=(transitions_map or {}).get(
+                        _safe_get(s, "stage_id", ""), []
+                    ),
                 )
                 for s in stages_raw
             ]

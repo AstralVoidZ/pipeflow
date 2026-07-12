@@ -38,6 +38,7 @@ from pipeflow_mcp.views.report_submit import ReportSubmitResponse
 from pipeflow_mcp.views.reset import ResetResponse
 from pipeflow_mcp.views.stage_advance import StageAdvanceResponse
 from pipeflow_mcp.views.stage_append import StageAppendResponse
+from pipeflow_mcp.views.stage_detail import StageDetailView
 from pipeflow_mcp.views.tool_error import ToolErrorResponse
 
 __all__ = [
@@ -60,6 +61,7 @@ __all__ = [
     "ResetResponse",
     "StageAdvanceResponse",
     "StageAppendResponse",
+    "StageDetailView",
     "StageSummaryView",
     "ToolErrorResponse",
     "ViewError",

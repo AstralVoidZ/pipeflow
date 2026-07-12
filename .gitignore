@@ -53,9 +53,18 @@ Thumbs.db
 # - CLAUDE.md      助手上下文（由 /init skill 自动生成）
 # - AGENTS.md      智能体指令上下文（工具输出，非源码）
 openspec/
+docs/analysis
+docs/issues
+docs/plan
+docs/report
 AGENTS.md
 CLAUDE.md
 
 # 测试产物
 tests/e2e/agent/results/
 tests/e2e/agent/.opencode/
+tests/e2e/bench/results/
+tests/e2e/bench/.sandbox/
+tests/e2e/agent/.sandbox/
+tests/e2e/wire/results/verdict.json
+bench/results/

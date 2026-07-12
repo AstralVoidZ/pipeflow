@@ -6,10 +6,11 @@ from pipeflow_mcp.errors import PipelineNotFound
 from pipeflow_mcp.fsm import derive_pipeline_state
 from pipeflow_mcp.models import (
     Pipeline,
+    PipelineDetail,
     PipelineState,
-    PipelineSummary,
-    StageSummary,
+    StageDetail,
 )
+from pipeflow_mcp.orchestration import retry_counter, time_budget
 from pipeflow_mcp.storage.dao import pipeline as pipeline_dao
 from pipeflow_mcp.storage.dao import stage as stage_dao
 from pipeflow_mcp.storage.db import connect
@@ -25,12 +26,13 @@ _STATE_NAME_TO_ENUM: dict[str, PipelineState] = {
 }
 
 
-def get_pipeline_state(db_path: str, pipeline_id: str) -> PipelineSummary:
-    """Return a lightweight state query for the pipeline.
+def get_pipeline_state(db_path: str, pipeline_id: str) -> PipelineDetail:
+    """Return a state query for the pipeline with full stage details.
 
-    Response shape: `PipelineSummary` with the **derived** `state` (from
+    Response shape: `PipelineDetail` with the **derived** `state` (from
     the per-stage FSM), plus the underlying Pipeline row's `name` and
-    `created_at`. Annotations / events / reports are NOT included.
+    `created_at`. Each stage includes reads/writes/executor and computed
+    fields (time_status, retry_used/retry_remaining, time_budget_seconds).
 
     Rejects when:
     - pipeline does not exist or is soft-deleted (`PipelineNotFound`)
@@ -43,22 +45,33 @@ def get_pipeline_state(db_path: str, pipeline_id: str) -> PipelineSummary:
         stages = stage_dao.list_by_pipeline(conn, pipeline_id)
         derived_name = derive_pipeline_state([(s.state.value, s.ordinal) for s in stages])
         iteration_num = _coerce_iteration(pipeline.metadata.get("iteration"))
-        stage_summaries = [
-            StageSummary(
+        stage_details = [
+            StageDetail(
                 stage_id=s.stage_id,
+                pipeline_id=s.pipeline_id,
                 name=s.name,
                 state=s.state,
                 ordinal=s.ordinal,
                 iteration_num=iteration_num,
+                reads=s.reads,
+                writes=s.writes,
+                executor=s.executor,
+                result_schema=s.result_schema,
+                time_status=time_budget.time_status(pipeline.metadata, s.state.value),
+                max_retries=s.max_retries,
+                retry_used=retry_counter.count_retries(conn, pipeline_id, s.stage_id),
+                retry_remaining=max(0, s.max_retries - retry_counter.count_retries(conn, pipeline_id, s.stage_id)),
+                time_budget_seconds=pipeline.metadata.get("time_budget_seconds"),
             )
             for s in stages
         ]
-        return PipelineSummary(
+        return PipelineDetail(
             pipeline_id=pipeline.pipeline_id,
             name=pipeline.name,
             state=_STATE_NAME_TO_ENUM[derived_name],
             created_at=pipeline.created_at,
-            stages=stage_summaries,
+            metadata=pipeline.metadata,
+            stages=stage_details,
         )
     finally:
         conn.close()

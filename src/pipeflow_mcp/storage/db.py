@@ -23,7 +23,7 @@ from pipeflow_mcp.errors import DatabaseBusy, DatabaseCorrupt, DiskFull, Shuttin
 
 logger = logging.getLogger(__name__)
 
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 4
 LOCK_RETRY_MAX_ATTEMPTS = 3
 LOCK_RETRY_BACKOFF_SECONDS = (0.05, 0.2, 0.5)
 LOCK_RETRY_MAX_TOTAL_SECONDS = 1.0

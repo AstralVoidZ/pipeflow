@@ -25,8 +25,9 @@ from typing import Any
 
 import transitions
 
+from pipeflow_mcp.core.context import hook_bus_var
 from pipeflow_mcp.errors import (
-    CreateInputInvalid,
+    AdvanceInputInvalid,
     IllegalTransition,
     StageNotFound,
     StageOrderViolation,
@@ -35,6 +36,7 @@ from pipeflow_mcp.errors import (
 from pipeflow_mcp.fsm import set_state as fsm_set_state
 from pipeflow_mcp.fsm import state as fsm_state
 from pipeflow_mcp.fsm import trigger as fsm_trigger
+from pipeflow_mcp.fsm.machine import _IDEMPOTENT
 from pipeflow_mcp.models import (
     Event,
     EventType,
@@ -49,10 +51,6 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["advance_stage"]
 
-# Module-level hook bus — set by server.py at startup (v0.4.0).
-# When None (default), no hooks fire (backward-compatible with v0.3.0).
-_hook_bus: Any = None
-
 
 # Map FSM action -> terminal target state (for idempotent return) and the
 # canonical action -> state mapping used by the FSM.
@@ -62,13 +60,6 @@ _ACTION_TO_STATE: dict[str, StageState] = {
     "fail": StageState.FAILED,
     "skip": StageState.SKIPPED,
     "retry": StageState.RUNNING,
-}
-
-# Idempotent: action that, on this state, is a no-op (return current).
-_IDEMPOTENT: dict[StageState, frozenset[str]] = {
-    StageState.SUCCEEDED: frozenset({"complete"}),
-    StageState.FAILED: frozenset({"fail"}),
-    StageState.SKIPPED: frozenset({"skip"}),
 }
 
 
@@ -99,7 +90,7 @@ def advance_stage(
     # action so an agent that misuses the parameter gets a clear
     # envelope (CreateInputInvalid) instead of silent data loss (F8).
     if action != "complete" and result is not None:
-        raise CreateInputInvalid(
+        raise AdvanceInputInvalid(
             errors=[f"result= is only allowed on action='complete', got action={action!r}"]
         )
 
@@ -112,7 +103,7 @@ def advance_stage(
             raise StageNotFound(stage_id=stage_id, pipeline_id=pipeline_id)
 
         # 2. idempotency check (BEFORE FSM, v3.2 §2.4)
-        if action in _IDEMPOTENT.get(stage.state, frozenset()):
+        if action in _IDEMPOTENT.get(stage.state.value, frozenset()):
             return stage
 
         # 3. cross-stage order check (only for start, v3.2 §6.3)
@@ -120,15 +111,16 @@ def advance_stage(
             _check_cross_stage_order(conn, pipeline_id, stage)
 
         # 4. retry count check (only for retry, v3.2 §6.4).
-        if action == "retry" and _hook_bus is not None and _hook_bus.has_capability("retry_limit"):
-            _hook_bus._fire_before_advance(
+        _hb = hook_bus_var.get()
+        if action == "retry" and _hb is not None and _hb.has_capability("retry_limit"):
+            _hb._fire_before_advance(
                 conn=conn, pipeline_id=pipeline_id, stage_id=stage_id,
                 action=action, stage=stage,
             )
 
         # 5. time budget check (only for start, v3.2 §6.7).
-        if action == "start" and _hook_bus is not None and _hook_bus.has_capability("time_budget"):
-            _hook_bus._fire_before_advance(
+        if action == "start" and _hb is not None and _hb.has_capability("time_budget"):
+            _hb._fire_before_advance(
                 conn=conn, pipeline_id=pipeline_id, stage_id=stage_id,
                 action=action, stage=stage,
             )
@@ -136,9 +128,9 @@ def advance_stage(
         # 6. result validation (via hook bus — validate module).
         if action == "complete" and stage.result_schema is not None:
             if result is not None:
-                if _hook_bus is not None and _hook_bus.has_capability("result_validation"):
+                if _hb is not None and _hb.has_capability("result_validation"):
                     try:
-                        _hook_bus._fire_before_advance(
+                        _hb._fire_before_advance(
                             conn=conn,
                             pipeline_id=pipeline_id,
                             stage_id=stage_id,
@@ -182,6 +174,7 @@ def advance_stage(
                         payload={"reason": "empty_result"},
                         reasoning=reasoning,
                         timestamp=now,
+                        source="",
                     ),
                 )
 
@@ -222,6 +215,7 @@ def advance_stage(
                 payload=_event_payload(result=result, error=error),
                 reasoning=reasoning,
                 timestamp=now,
+                source="",
             ),
         )
 
@@ -232,8 +226,8 @@ def advance_stage(
     # — transaction committed, with block exited —
 
     # v0.9.0 HOOK-1: fire after_advance callbacks post-commit.
-    if _hook_bus is not None:
-        _hook_bus._fire_after_advance(
+    if _hb is not None:
+        _hb._fire_after_advance(
             pipeline_id=pipeline_id,
             stage_id=stage_id,
             action=action,

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from pipeflow_mcp.errors import (
@@ -20,9 +20,11 @@ from pipeflow_mcp.errors import (
     PipelineNotFound,
 )
 from pipeflow_mcp.models import (
+    CreateResult,
     Event,
     EventType,
     Pipeline,
+    PipelineMetadata,
     PipelineState,
     Stage,
     StageInput,
@@ -40,13 +42,24 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["create_pipeline"]
 
+_STAGE_VALID_FIELDS = (
+    "name, prompt, artifact_path, result_schema, max_retries, "
+    "expected_reports, reads, writes, executor"
+)
+
+_META_FIELD_VALIDATORS: dict[str, type | tuple[type, ...]] = {
+    "time_budget_seconds": (float, int),
+    "run_started_at": str,
+    "iteration": int,
+}
+
 
 def _create_pipeline_internal(
     db_path: str,
     name: str,
     stages: list[dict[str, Any]],
     metadata: dict[str, Any] | None = None,
-) -> Pipeline:
+) -> CreateResult:
     """Create a new pipeline with sequential `ordinal` stages.
 
     Validates:
@@ -77,7 +90,14 @@ def _create_pipeline_internal(
             raise CreateInputInvalid(errors=[f"stages[{idx}].name must be non-empty"])
         try:
             stage_input = StageInput(**raw)
-        except (ValueError, TypeError) as exc:
+        except TypeError as exc:
+            msg = str(exc)
+            if "unexpected keyword argument" in msg:
+                raise CreateInputInvalid(
+                    errors=[f"stages[{idx}]: {msg}. Valid fields: {_STAGE_VALID_FIELDS}"]
+                ) from exc
+            raise CreateInputInvalid(errors=[f"stages[{idx}]: {exc}"]) from exc
+        except ValueError as exc:
             raise CreateInputInvalid(errors=[f"stages[{idx}]: {exc}"]) from exc
         # Sanity check user-supplied result_schema (D4: reject bad schemas
         # at create time so advance never sees a malformed schema).
@@ -96,6 +116,7 @@ def _create_pipeline_internal(
         validated.append(stage_input)
 
     meta = dict(metadata or {})
+    _validate_metadata(meta)
     run = meta.get("run")
     iteration = meta.get("iteration")
     if run is not None and iteration is not None and not isinstance(iteration, int):
@@ -114,7 +135,7 @@ def _create_pipeline_internal(
             pipeline_id=pipeline_id,
             name=name,
             state=PipelineState.INIT,
-            metadata=meta,
+            metadata=cast(PipelineMetadata, meta),
             deleted_at=None,
             created_at=now,
             updated_at=now,
@@ -140,6 +161,9 @@ def _create_pipeline_internal(
                     result_schema=stage_input.result_schema,
                     max_retries=stage_input.max_retries,
                     expected_reports=dict(stage_input.expected_reports),
+                    reads=stage_input.reads,
+                    writes=stage_input.writes,
+                    executor=stage_input.executor,
                 )
             )
         stage_dao.insert_many(conn, stage_records)
@@ -158,6 +182,7 @@ def _create_pipeline_internal(
                 payload={"name": name, "stages": [s.name for s in stage_records]},
                 reasoning=None,
                 timestamp=now,
+                source="",
             ),
         )
 
@@ -165,7 +190,7 @@ def _create_pipeline_internal(
         fetched = pipeline_dao.get(conn, pipeline_id)
         if fetched is None:  # pragma: no cover — should never happen
             raise PipelineNotFound(pipeline_id)
-        return fetched
+        return CreateResult(pipeline=fetched, stages=stage_records)
 
 
 def create_pipeline(
@@ -174,13 +199,16 @@ def create_pipeline(
     stages: list[dict[str, Any]] | None = None,
     metadata: dict[str, Any] | None = None,
     yaml_spec: str | None = None,
-) -> Pipeline:
+) -> CreateResult:
     """Create a new pipeline from structured inputs or a YAML spec (D1).
 
     Mutually exclusive: `yaml_spec` may not be combined with `name`,
     `stages`, or `metadata`. When `yaml_spec` is given, it is parsed
     via `pipeflow_mcp.spec.yaml_parser.parse_pipeline_yaml` and the
     resulting dict populates `name`, `stages`, `metadata`.
+
+    Returns:
+        CreateResult with the created pipeline and stage records.
 
     Raises:
         CreateInputConflict: `yaml_spec` set alongside any structured field.
@@ -203,3 +231,16 @@ def create_pipeline(
             )
 
     return _create_pipeline_internal(db_path, name, stages, metadata)
+
+
+def _validate_metadata(meta: dict[str, Any]) -> None:
+    """Validate known PipelineMetadata fields have correct types."""
+    for key, expected in _META_FIELD_VALIDATORS.items():
+        if key in meta and not isinstance(meta[key], expected):
+            type_name = (
+                expected.__name__ if isinstance(expected, type)
+                else " or ".join(t.__name__ for t in expected)
+            )
+            raise CreateInputInvalid(
+                errors=[f"metadata.{key} must be {type_name}, got {type(meta[key]).__name__}"]
+            )

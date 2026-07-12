@@ -27,9 +27,20 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-__all__ = ["ToolMiddleware", "MiddlewareStack", "RequestIdMiddleware", "RateLimitMiddleware", "get_request_id"]
+if TYPE_CHECKING:
+    from mcp.server.fastmcp import Context
+
+__all__ = [
+    "ToolMiddleware",
+    "MiddlewareStack",
+    "RequestIdMiddleware",
+    "RateLimitMiddleware",
+    "RateLimiter",
+    "TokenBucketLimiter",
+    "get_request_id",
+]
 
 # Per-asyncio-task context variable for the current request_id.
 # Set by RequestIdMiddleware.before(), cleared by .after().
@@ -50,9 +61,9 @@ class ToolMiddleware(Protocol):
     the stack's ``finally`` block.
     """
 
-    async def before(self, ctx: Any, tool_name: str) -> None: ...
+    async def before(self, ctx: Context[Any, Any, Any] | None, tool_name: str) -> None: ...
     async def after(
-        self, ctx: Any, tool_name: str, error: Exception | None
+        self, ctx: Context[Any, Any, Any] | None, tool_name: str, error: Exception | None
     ) -> None: ...
 
 
@@ -70,7 +81,7 @@ class MiddlewareStack:
 
     @asynccontextmanager
     async def instrument(
-        self, tool_name: str, ctx: Any
+        self, tool_name: str, ctx: Context[Any, Any, Any] | None
     ) -> AsyncIterator[None]:
         """Async context manager that wraps a tool invocation.
 
@@ -95,23 +106,47 @@ class MiddlewareStack:
                 await mw.after(ctx, tool_name, error)
 
 
-class RateLimitMiddleware:
-    """Token-bucket rate limiter — per-tool bucket, configurable via env var.
+# ── Rate limiting ───────────────────────────────────────────────────────
 
-    Uses stdlib ``time.monotonic()`` only (zero external dependencies).
-    Set ``PIPEFLOW_RATE_LIMIT=0`` to disable rate limiting entirely.
-    Default: 60 calls per minute per tool.
+
+@runtime_checkable
+class RateLimiter(Protocol):
+    """Protocol for per-key rate limiting.
+
+    Implementations raise ``RateLimitExceeded`` when the caller should
+    be rejected, or return silently on success.
+
+    ``acquire`` is intentionally synchronous — token-bucket accounting
+    is pure in-memory arithmetic (no I/O), so async adds overhead with
+    no benefit.  This also allows implementations to be used in both
+    sync and async contexts.
+
+    ``key`` is a domain-agnostic bucket identifier.  For per-tool rate
+    limiting, the caller passes the tool name as the key.
+    ``client_id`` is not included — the current single-writer SQLite
+    architecture (invariant 1) has no multi-tenant isolation need.
+    It can be added as a future extension when multi-tenancy is required.
     """
 
-    def __init__(self, calls_per_minute: int = 60) -> None:
-        self._rate = float(calls_per_minute)
+    def acquire(self, key: str) -> None: ...
+
+
+class TokenBucketLimiter:
+    """Token-bucket rate limiter — per-key bucket.
+
+    Uses stdlib ``time.monotonic()`` only (zero external dependencies).
+    Set ``calls_per_minute=0`` to disable rate limiting entirely.
+    """
+
+    def __init__(self, calls_per_minute: float) -> None:
+        self._rate = calls_per_minute
         self._buckets: dict[str, tuple[float, float]] = {}
 
-    async def before(self, ctx: Any, tool_name: str) -> None:
+    def acquire(self, key: str) -> None:
         if self._rate <= 0:
             return
         now = time.monotonic()
-        tokens, last = self._buckets.get(tool_name, (self._rate, now))
+        tokens, last = self._buckets.get(key, (self._rate, now))
         # Refill tokens based on elapsed time.
         elapsed = now - last
         tokens = min(self._rate, tokens + elapsed * self._rate / 60.0)
@@ -119,12 +154,31 @@ class RateLimitMiddleware:
             from pipeflow_mcp.errors import RateLimitExceeded
 
             raise RateLimitExceeded(
-                f"rate limit {int(self._rate)}/min exceeded for tool {tool_name!r}"
+                f"rate limit {int(self._rate)}/min exceeded for tool {key!r}"
             )
-        self._buckets[tool_name] = (tokens - 1.0, now)
+        self._buckets[key] = (tokens - 1.0, now)
+
+
+class RateLimitMiddleware:
+    """Token-bucket rate limiter — per-tool bucket, configurable via env var.
+
+    Delegates to a ``RateLimiter`` implementation (default: ``TokenBucketLimiter``).
+    Set ``PIPEFLOW_RATE_LIMIT=0`` to disable rate limiting entirely.
+    Default: 60 calls per minute per tool.
+    """
+
+    def __init__(
+        self,
+        calls_per_minute: int = 60,
+        limiter: RateLimiter | None = None,
+    ) -> None:
+        self._limiter: RateLimiter = limiter or TokenBucketLimiter(calls_per_minute)
+
+    async def before(self, ctx: Context[Any, Any, Any] | None, tool_name: str) -> None:
+        self._limiter.acquire(tool_name)
 
     async def after(
-        self, ctx: Any, tool_name: str, error: Exception | None
+        self, ctx: Context[Any, Any, Any] | None, tool_name: str, error: Exception | None
     ) -> None:
         pass  # No refund on error
 
@@ -140,10 +194,10 @@ class RequestIdMiddleware:
     (verified against ``mcp>=1.27``).  No defensive ``getattr`` needed.
     """
 
-    async def before(self, ctx: Any, tool_name: str) -> None:
+    async def before(self, ctx: Context[Any, Any, Any] | None, tool_name: str) -> None:
         _request_id_ctx.set(ctx.request_id if ctx is not None else "-")
 
     async def after(
-        self, ctx: Any, tool_name: str, error: Exception | None
+        self, ctx: Context[Any, Any, Any] | None, tool_name: str, error: Exception | None
     ) -> None:
         _request_id_ctx.set("-")

@@ -122,6 +122,10 @@ def get_snapshot(db_path: str, pipeline_id: str) -> dict[str, Any]:
                     "retry_remaining": retry_remaining,
                     "time_budget_seconds": pipeline.metadata.get("time_budget_seconds"),
                     "ordinal": s.ordinal,
+                    "reads": s.reads,
+                    "writes": s.writes,
+                    "executor": s.executor.to_dict() if s.executor is not None else None,
+                    "result_schema": s.result_schema,
                 }
             )
 

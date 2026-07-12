@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any
+from typing import Any, cast
 
-from pipeflow_mcp.models import Pipeline, PipelineState, PipelineSummary
+from pipeflow_mcp.models import Pipeline, PipelineMetadata, PipelineState, PipelineSummary
+from pipeflow_mcp.storage.dao._validators import validate_json_dict
 
 
 def insert(conn: sqlite3.Connection, pipeline: Pipeline) -> None:
@@ -103,7 +104,7 @@ def count(
 def update_metadata(
     conn: sqlite3.Connection,
     pipeline_id: str,
-    metadata: dict[str, Any],
+    metadata: PipelineMetadata,
 ) -> None:
     conn.execute(
         "UPDATE pipelines SET metadata = ?, updated_at = CURRENT_TIMESTAMP WHERE pipeline_id = ?",
@@ -111,17 +112,17 @@ def update_metadata(
     )
 
 
-def list_active_metadata(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+def list_active_metadata(conn: sqlite3.Connection) -> list[PipelineMetadata]:
     """Return parsed metadata for all non-deleted pipelines."""
     rows = conn.execute(
         "SELECT metadata FROM pipelines WHERE deleted_at IS NULL"
     ).fetchall()
-    result: list[dict[str, Any]] = []
+    result: list[PipelineMetadata] = []
     for row in rows:
         raw = row["metadata"]
         if raw:
             try:
-                result.append(json.loads(raw))
+                result.append(cast(PipelineMetadata, json.loads(raw)))
             except (TypeError, ValueError):
                 continue
     return result
@@ -132,7 +133,7 @@ def _row_to_pipeline(row: sqlite3.Row) -> Pipeline:
         pipeline_id=row["pipeline_id"],
         name=row["name"],
         state=PipelineState(row["state"]),
-        metadata=json.loads(row["metadata"]) if row["metadata"] else {},
+        metadata=cast(PipelineMetadata, validate_json_dict(json.loads(row["metadata"]), "metadata") if row["metadata"] else {}),
         deleted_at=row["deleted_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],

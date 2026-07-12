@@ -14,7 +14,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from pipeflow_mcp.modules.policy.budget import check_within_budget, elapsed_seconds
+from pipeflow_mcp.core.time_budget import check_within_budget, elapsed_seconds
 from pipeflow_mcp.modules.policy.retry import count_retries
 
 logger = logging.getLogger(__name__)

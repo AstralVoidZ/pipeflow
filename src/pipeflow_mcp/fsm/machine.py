@@ -1,4 +1,4 @@
-"""Stage state machine (v3.2 §2.2): 5 states × 5 actions, 5 valid transitions.
+"""Stage state machine (v3.2 §2.2 + RFC-004 §6.3): 5 states × 5 actions, 7 valid transitions.
 
 The FSM is implemented via the `transitions` library. The FSM layer is
 deliberately pure:
@@ -28,16 +28,27 @@ from transitions import Machine
 
 from pipeflow_mcp.fsm import states as _s
 
-# Valid transitions per v3.2 §2.2: exactly 5 real state changes. Idempotent
-# (state, action) pairs are NOT declared here — the orchestration layer's
-# `_IDEMPOTENT` short-circuits them before they reach the FSM.
+# Valid transitions per v3.2 §2.2 + RFC-004 §6.3: 7 real state changes.
+# Self-idempotent (state, action) pairs are NOT declared here — the
+# `_IDEMPOTENT` map below defines them.
 _VALID_TRANSITIONS: list[dict[str, str]] = [
     {"trigger": "start", "source": _s.PENDING, "dest": _s.RUNNING},
-    {"trigger": "skip", "source": _s.PENDING, "dest": _s.SKIPPED},
     {"trigger": "complete", "source": _s.RUNNING, "dest": _s.SUCCEEDED},
     {"trigger": "fail", "source": _s.RUNNING, "dest": _s.FAILED},
+    {"trigger": "skip", "source": _s.PENDING, "dest": _s.SKIPPED},
+    {"trigger": "skip", "source": _s.RUNNING, "dest": _s.SKIPPED},   # RFC-004 §6.3
     {"trigger": "retry", "source": _s.FAILED, "dest": _s.RUNNING},
+    {"trigger": "skip", "source": _s.FAILED, "dest": _s.SKIPPED},    # RFC-004 §6.3
 ]
+
+# Idempotent: action that, on this state, is a no-op (return current).
+# This is a property of the FSM state×action matrix — it belongs in the
+# FSM layer, not in orchestration.
+_IDEMPOTENT: dict[str, frozenset[str]] = {
+    _s.SUCCEEDED: frozenset({"complete"}),
+    _s.FAILED: frozenset({"fail"}),
+    _s.SKIPPED: frozenset({"skip"}),
+}
 
 # Singleton machine instance.
 _machine = Machine(

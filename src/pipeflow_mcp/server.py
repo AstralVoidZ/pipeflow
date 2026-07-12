@@ -32,44 +32,23 @@ import logging
 import signal
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Any, cast
+from typing import Any
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from pipeflow_mcp import tool_dispatch as _td
 from pipeflow_mcp.config import (
     configure_logging,
     db_path,
     enabled_modules,
-    rate_limit,
     validate_config,
 )
-from pipeflow_mcp.middleware import MiddlewareStack, RateLimitMiddleware, RequestIdMiddleware
+from pipeflow_mcp.core.context import hook_bus_var
 from pipeflow_mcp.storage import db as _db
 from pipeflow_mcp.storage.db import init_db
-from pipeflow_mcp.tools import annotation as annotation_tools
-from pipeflow_mcp.tools import health as health_tools
-from pipeflow_mcp.tools import lifecycle as lifecycle_tools
-from pipeflow_mcp.tools import read as read_tools
-from pipeflow_mcp.tools import report as report_tools
-from pipeflow_mcp.views import (
-    AnnotationGetResponse,
-    AnnotationListResponse,
-    GetSnapshotResponse,
-    GetStateResponse,
-    ListHistoryResponse,
-    ListPipelinesResponse,
-    ReportListResponse,
-)
-from pipeflow_mcp.views.annotation_upsert import AnnotationUpsertResponse
-from pipeflow_mcp.views.create import CreateResponse
-from pipeflow_mcp.views.health import HealthView
-from pipeflow_mcp.views.report_submit import ReportSubmitResponse
-from pipeflow_mcp.views.reset import ResetResponse
-from pipeflow_mcp.views.stage_advance import StageAdvanceResponse
-from pipeflow_mcp.views.stage_append import StageAppendResponse
 
 log = logging.getLogger("pipeflow_mcp")
 
@@ -78,6 +57,8 @@ log = logging.getLogger("pipeflow_mcp")
 async def _lifespan(_app: FastMCP) -> AsyncIterator[None]:
     """Startup: verify DB connectivity.  Shutdown: set the drain flag."""
     # --- startup ---
+    from pipeflow_mcp.tools import health as health_tools
+
     health_tools.set_start_time(time.monotonic())
     try:
         conn = _db.connect(db_path())
@@ -96,11 +77,11 @@ async def _lifespan(_app: FastMCP) -> AsyncIterator[None]:
 mcp = FastMCP(
     name="pipeflow-mcp",
     instructions=(
-        "Pipeline MCP Server. 15 core tools + 1 optional (view module). "
-        "pipeflow_stage_advance is the only state mutator. "
-        "List tools use opaque cursor pagination; "
-        "pipeflow_report_export renders a static HTML dashboard to "
-        "EXPORT_DIR. pipeflow_health returns liveness + readiness."
+        "Passive state-tracking ledger. "
+        "BEFORE: pipeflow_create (yaml_spec or name+stages, not both). "
+        "DURING: pipeflow_get_state -> read _transitions -> pipeflow_stage_advance. "
+        "AFTER: pipeflow_report_export. "
+        "stage_id is UUID, not name. Failed predecessors block."
     ),
     lifespan=_lifespan,
     # NB: `mask_error_details=True` is NOT in mcp SDK 1.28.0's FastMCP
@@ -108,468 +89,112 @@ mcp = FastMCP(
 )
 
 # Canonical tool-name list — 16 entries (15 core + 1 optional view).
-# Each name MUST match a @mcp.tool(name=...) registration below.
 EXPECTED_TOOLS: tuple[str, ...] = (
-    # 声明 (2)
     "pipeflow_create",
     "pipeflow_stage_append",
-    # 状态转移 (1)
     "pipeflow_stage_advance",
-    # 读 (4)
     "pipeflow_get_state",
     "pipeflow_get_snapshot",
     "pipeflow_list",
     "pipeflow_history",
-    # 副数据 (3)
     "pipeflow_annotation_upsert",
     "pipeflow_annotation_list",
     "pipeflow_annotation_get",
-    # 生命周期 (2)
     "pipeflow_reset",
     "pipeflow_delete",
-    # Dashboard (3)
     "pipeflow_report_submit",
     "pipeflow_report_list",
     "pipeflow_report_export",
-    # Health (1)
     "pipeflow_health",
 )
 
 # ToolAnnotations matrix (B2 design.md §D7 + C additions).
-# 4 fields per row, all explicitly set.
 _ANNOTATIONS: dict[str, ToolAnnotations] = {
-    # 声明
-    "pipeflow_create": ToolAnnotations(
-        readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
-    ),
-    "pipeflow_stage_append": ToolAnnotations(
-        readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
-    ),
-    # 状态转移 (idempotent)
-    "pipeflow_stage_advance": ToolAnnotations(
-        readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    # 读
-    "pipeflow_get_state": ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    "pipeflow_get_snapshot": ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    "pipeflow_list": ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    "pipeflow_history": ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    # 副数据
-    "pipeflow_annotation_upsert": ToolAnnotations(
-        readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    "pipeflow_annotation_list": ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    "pipeflow_annotation_get": ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    # 生命周期 (destructive)
-    "pipeflow_reset": ToolAnnotations(
-        readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False
-    ),
-    "pipeflow_delete": ToolAnnotations(
-        readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False
-    ),
-    # Dashboard
-    "pipeflow_report_submit": ToolAnnotations(
-        readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
-    ),
-    "pipeflow_report_list": ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
-    # report_export writes a new HTML file (default path is timestamped),
-    # so it is NOT readOnly and NOT idempotent — calling it twice with
-    # default output_path produces two distinct files.
-    "pipeflow_report_export": ToolAnnotations(
-        readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
-    ),
-    # Health (1)
-    "pipeflow_health": ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-    ),
+    "pipeflow_create": ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    "pipeflow_stage_append": ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    "pipeflow_stage_advance": ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_get_state": ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_get_snapshot": ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_list": ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_history": ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_annotation_upsert": ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_annotation_list": ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_annotation_get": ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_reset": ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
+    "pipeflow_delete": ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
+    "pipeflow_report_submit": ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    "pipeflow_report_list": ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    "pipeflow_report_export": ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    "pipeflow_health": ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 }
 
+# Tool registry: (name, description, handler_function).
+# Handlers are plain async functions from tool_dispatch.py.
+_TOOL_REGISTRY: list[tuple[str, str, Callable[..., Any]]] = [
+    (
+        "pipeflow_create",
+        "Create a new pipeline. Pass EITHER yaml_spec (a YAML string defining "
+        "name/stages/metadata) OR name+stages (structured fields). These two "
+        "modes are MUTUALLY EXCLUSIVE — do NOT pass both. In 'stages', each "
+        "item MUST have a 'name' field (not 'id'). The response includes a "
+        "stages list with stage_id (UUID) values for use in "
+        "pipeflow_stage_advance.",
+        _td.create,
+    ),
+    (
+        "pipeflow_stage_append",
+        "Append a stage to an existing pipeline. The stage MUST have a "
+        "'name' field (not 'id'). Returns the new stage with its stage_id (UUID).",
+        _td.stage_append,
+    ),
+    (
+        "pipeflow_stage_advance",
+        "Advance a stage's state. stage_id must be the UUID returned by "
+        "pipeflow_create or pipeflow_get_state — NOT the stage's display "
+        "name. Use pipeflow_get_state to look up stage_id if you only "
+        "know the stage name.",
+        _td.stage_advance,
+    ),
+    ("pipeflow_get_state", "Get the current state of a pipeline including all stages with stage_id, state, and available transitions.", _td.get_state),
+    ("pipeflow_get_snapshot", "Get a full snapshot of a pipeline: stages, events summary, annotations, reports, and time status.", _td.get_snapshot),
+    ("pipeflow_list", "List non-deleted pipelines with cursor pagination. Optionally filter by metadata fields.", _td.list_pipelines),
+    ("pipeflow_history", "List events for a pipeline (create, transition, annotate, reset, report, etc.) with cursor pagination and filters.", _td.list_history),
+    ("pipeflow_reset", "Reset all stages to pending. Annotations and reports are preserved (append-only reset). Retry counters are NOT reset.", _td.reset),
+    ("pipeflow_delete", "Soft-delete a pipeline. Events, annotations, and reports are preserved for audit.", _td.delete),
+    ("pipeflow_annotation_upsert", "Create or update an annotation (decision record) on a stage. Key is unique per (pipeline_id, stage_id).", _td.annotation_upsert),
+    ("pipeflow_annotation_list", "List annotation summaries (key only, no data) for a pipeline or stage. Use pipeflow_annotation_get to retrieve full data.", _td.annotation_list),
+    ("pipeflow_annotation_get", "Get the full annotation payload for a specific key on a stage.", _td.annotation_get),
+    ("pipeflow_report_submit", "Submit a report (decision, reflection, metric_report, deliverable, or iteration_summary) to a pipeline stage.", _td.report_submit),
+    ("pipeflow_report_list", "List reports for a pipeline with optional filters (stage_id, report_type, iteration_num) and cursor pagination.", _td.report_list),
+    ("pipeflow_health", "Check server liveness and readiness. Pass deep=true to verify DB connectivity.", _td.health),
+]
 
-# Middleware stack — cross-cutting concerns applied to every tool invocation.
-_stack = MiddlewareStack(RequestIdMiddleware(), RateLimitMiddleware(rate_limit()))
+# Resource registry: (uri, name, description, handler).
+_RESOURCE_REGISTRY: list[tuple[str, str, str, Callable[..., Any]]] = [
+    ("pipeflow://introspect", "isp-introspect", "Server introspection: version, capabilities, resource list", _td.isp_introspect),
+    ("pipeflow://schemas/statemachine", "isp-schema-statemachine", "FSM state machine schema", _td.isp_schema_statemachine),
+    ("pipeflow://schemas/pipeline", "isp-schema-pipeline", "Pipeline data contract schema", _td.isp_schema_pipeline),
+    ("pipeflow://schemas/stage", "isp-schema-stage", "Stage data contract schema", _td.isp_schema_stage),
+    ("pipeflow://schemas/metadata", "isp-schema-metadata", "PipelineMetadata schema", _td.isp_schema_metadata),
+    ("pipeflow://schemas/event", "isp-schema-event", "Event data contract schema", _td.isp_schema_event),
+    ("pipeflow://schemas/errors", "isp-schema-errors", "Error taxonomy schema", _td.isp_schema_errors),
+    ("pipeflow://pipeline/{pipeline_id}/graph", "isp-pipeline-graph", "Pipeline field DAG with warnings", _td.isp_pipeline_graph),
+    ("pipeflow://pipeline/{pipeline_id}/schemas", "isp-pipeline-schemas", "Per-stage I/O contracts with from_stage resolution", _td.isp_pipeline_schemas),
+    ("pipeflow://pipeline/{pipeline_id}/readiness", "isp-pipeline-readiness", "Per-stage data readiness", _td.isp_pipeline_readiness),
+    ("pipeflow://protocols", "isp-protocols", "Registered protocols index", _td.isp_protocols),
+    ("pipeflow://tools/output-schemas", "isp-tools-output-schemas", "Read tool outputSchema index", _td.isp_tools_output_schemas),
+]
 
+# ── Programmatic registration ──────────────────────────────────────────
 
-# --- 15 core tool registrations: @mcp.tool(name=..., annotations=...) ---
-# v0.2.0: all tools are async def with ctx: Context injection.
-# v0.3.0: write tools return typed view models for outputSchema.
+for _name, _desc, _fn in _TOOL_REGISTRY:
+    mcp.add_tool(_fn, name=_name, description=_desc, annotations=_ANNOTATIONS[_name])
 
-
-@mcp.tool(name="pipeflow_create", annotations=_ANNOTATIONS["pipeflow_create"])
-async def _create(
-    name: str | None = None,
-    stages: list[dict[str, Any]] | None = None,
-    metadata: dict[str, Any] | None = None,
-    yaml_spec: str | None = None,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> CreateResponse:
-    if ctx:
-        await ctx.info(
-            f"pipeflow_create name={name} "
-            f"yaml_spec={'set' if yaml_spec else 'none'}"
-        )
-    try:
-        async with _stack.instrument("pipeflow_create", ctx):
-            return cast(
-                CreateResponse,
-                lifecycle_tools.create(
-                    name=name, stages=stages, metadata=metadata, yaml_spec=yaml_spec, db_path=db_path()
-                ),
-            )
-    except Exception as e:
-        if ctx:
-            await ctx.error(f"pipeflow_create failed: {e}")
-        raise
-
-
-@mcp.tool(name="pipeflow_stage_append", annotations=_ANNOTATIONS["pipeflow_stage_append"])
-async def _stage_append(
-    pipeline_id: str,
-    stage: dict[str, Any],
-    ctx: Context[Any, Any, Any] | None = None,
-) -> StageAppendResponse:
-    if ctx:
-        await ctx.info(f"pipeflow_stage_append pipeline_id={pipeline_id}")
-    try:
-        async with _stack.instrument("pipeflow_stage_append", ctx):
-            return cast(
-                StageAppendResponse,
-                lifecycle_tools.stage_append(pipeline_id=pipeline_id, stage=stage, db_path=db_path()),
-            )
-    except Exception as e:
-        if ctx:
-            await ctx.error(f"pipeflow_stage_append failed: {e}")
-        raise
-
-
-@mcp.tool(
-    name="pipeflow_stage_advance",
-    annotations=_ANNOTATIONS["pipeflow_stage_advance"],
-)
-async def _stage_advance(
-    pipeline_id: str,
-    stage_id: str,
-    action: str,
-    result: dict[str, Any] | None = None,
-    error: str | None = None,
-    reasoning: str | None = None,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> StageAdvanceResponse:
-    if ctx:
-        await ctx.info(
-            f"pipeflow_stage_advance pipeline_id={pipeline_id} "
-            f"stage_id={stage_id} action={action}"
-        )
-        await ctx.report_progress(0, 1, f"advancing {stage_id} with {action}")
-    try:
-        async with _stack.instrument("pipeflow_stage_advance", ctx):
-            outcome = lifecycle_tools.stage_advance(
-                pipeline_id=pipeline_id,
-                stage_id=stage_id,
-                action=action,
-                result=result,
-                error=error,
-                reasoning=reasoning,
-                db_path=db_path(),
-            )
-            if ctx:
-                await ctx.report_progress(1, 1, f"{stage_id} {action} -> {outcome['state']}")
-            return cast(StageAdvanceResponse, outcome)
-    except Exception as e:
-        if ctx:
-            await ctx.error(f"pipeflow_stage_advance failed: {e}")
-        raise
+for _uri, _rname, _rdesc, _rfn in _RESOURCE_REGISTRY:
+    mcp.resource(_uri, name=_rname, description=_rdesc)(_rfn)
 
 
-@mcp.tool(name="pipeflow_get_state", annotations=_ANNOTATIONS["pipeflow_get_state"])
-async def _get_state(
-    pipeline_id: str,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> GetStateResponse:
-    if ctx:
-        await ctx.info(f"pipeflow_get_state pipeline_id={pipeline_id}")
-    async with _stack.instrument("pipeflow_get_state", ctx):
-        return cast(
-            GetStateResponse,
-            lifecycle_tools.get_state(pipeline_id=pipeline_id, db_path=db_path()),
-        )
-
-
-@mcp.tool(name="pipeflow_get_snapshot", annotations=_ANNOTATIONS["pipeflow_get_snapshot"])
-async def _get_snapshot(
-    pipeline_id: str,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> GetSnapshotResponse:
-    if ctx:
-        await ctx.info(f"pipeflow_get_snapshot pipeline_id={pipeline_id}")
-    async with _stack.instrument("pipeflow_get_snapshot", ctx):
-        return cast(
-            GetSnapshotResponse,
-            lifecycle_tools.get_snapshot(pipeline_id=pipeline_id, db_path=db_path()),
-        )
-
-
-@mcp.tool(name="pipeflow_list", annotations=_ANNOTATIONS["pipeflow_list"])
-async def _list(
-    metadata_filter: dict[str, Any] | None = None,
-    cursor: str | None = None,
-    limit: int = 50,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> ListPipelinesResponse:
-    if ctx:
-        await ctx.info("pipeflow_list")
-    async with _stack.instrument("pipeflow_list", ctx):
-        return cast(
-            ListPipelinesResponse,
-            read_tools.list_pipelines(
-                metadata_filter=metadata_filter, cursor=cursor, limit=limit, db_path=db_path()
-            ),
-        )
-
-
-@mcp.tool(name="pipeflow_history", annotations=_ANNOTATIONS["pipeflow_history"])
-async def _history(
-    pipeline_id: str,
-    stage_id: str | None = None,
-    event_types: list[str] | None = None,
-    since: str | None = None,
-    until: str | None = None,
-    cursor: str | None = None,
-    limit: int = 50,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> ListHistoryResponse:
-    if ctx:
-        await ctx.info(f"pipeflow_history pipeline_id={pipeline_id}")
-    async with _stack.instrument("pipeflow_history", ctx):
-        return cast(
-            ListHistoryResponse,
-            read_tools.list_history(
-                pipeline_id=pipeline_id,
-                stage_id=stage_id,
-                event_types=event_types,
-                since=since,
-                until=until,
-                cursor=cursor,
-                limit=limit,
-                db_path=db_path(),
-            ),
-        )
-
-
-@mcp.tool(name="pipeflow_reset", annotations=_ANNOTATIONS["pipeflow_reset"])
-async def _reset(
-    pipeline_id: str,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> ResetResponse:
-    if ctx:
-        await ctx.info(f"pipeflow_reset pipeline_id={pipeline_id}")
-    try:
-        async with _stack.instrument("pipeflow_reset", ctx):
-            return cast(
-                ResetResponse,
-                lifecycle_tools.reset(pipeline_id=pipeline_id, db_path=db_path()),
-            )
-    except Exception as e:
-        if ctx:
-            await ctx.error(f"pipeflow_reset failed: {e}")
-        raise
-
-
-@mcp.tool(name="pipeflow_delete", annotations=_ANNOTATIONS["pipeflow_delete"])
-async def _delete(
-    pipeline_id: str,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> None:
-    if ctx:
-        await ctx.info(f"pipeflow_delete pipeline_id={pipeline_id}")
-    try:
-        async with _stack.instrument("pipeflow_delete", ctx):
-            lifecycle_tools.delete(pipeline_id=pipeline_id, db_path=db_path())
-    except Exception as e:
-        if ctx:
-            await ctx.error(f"pipeflow_delete failed: {e}")
-        raise
-
-
-@mcp.tool(
-    name="pipeflow_annotation_upsert",
-    annotations=_ANNOTATIONS["pipeflow_annotation_upsert"],
-)
-async def _annotation_upsert(
-    pipeline_id: str,
-    stage_id: str,
-    key: str,
-    data: dict[str, Any],
-    reasoning: str | None = None,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> AnnotationUpsertResponse:
-    if ctx:
-        await ctx.info(
-            f"pipeflow_annotation_upsert pipeline_id={pipeline_id} stage_id={stage_id}"
-        )
-    try:
-        async with _stack.instrument("pipeflow_annotation_upsert", ctx):
-            return cast(
-                AnnotationUpsertResponse,
-                annotation_tools.annotation_upsert(
-                    pipeline_id=pipeline_id,
-                    stage_id=stage_id,
-                    key=key,
-                    data=data,
-                    reasoning=reasoning,
-                    db_path=db_path(),
-                ),
-            )
-    except Exception as e:
-        if ctx:
-            await ctx.error(f"pipeflow_annotation_upsert failed: {e}")
-        raise
-
-
-@mcp.tool(
-    name="pipeflow_annotation_list",
-    annotations=_ANNOTATIONS["pipeflow_annotation_list"],
-)
-async def _annotation_list(
-    pipeline_id: str,
-    stage_id: str | None = None,
-    cursor: str | None = None,
-    limit: int = 50,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> AnnotationListResponse:
-    if ctx:
-        await ctx.info(f"pipeflow_annotation_list pipeline_id={pipeline_id}")
-    async with _stack.instrument("pipeflow_annotation_list", ctx):
-        return cast(
-            AnnotationListResponse,
-            annotation_tools.annotation_list(
-                pipeline_id=pipeline_id,
-                stage_id=stage_id,
-                cursor=cursor,
-                limit=limit,
-                db_path=db_path(),
-            ),
-        )
-
-
-@mcp.tool(
-    name="pipeflow_annotation_get",
-    annotations=_ANNOTATIONS["pipeflow_annotation_get"],
-)
-async def _annotation_get(
-    pipeline_id: str,
-    stage_id: str,
-    key: str,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> AnnotationGetResponse:
-    if ctx:
-        await ctx.info(
-            f"pipeflow_annotation_get pipeline_id={pipeline_id} stage_id={stage_id}"
-        )
-    async with _stack.instrument("pipeflow_annotation_get", ctx):
-        return cast(
-            AnnotationGetResponse,
-            annotation_tools.annotation_get(
-                pipeline_id=pipeline_id, stage_id=stage_id, key=key, db_path=db_path()
-            ),
-        )
-
-
-@mcp.tool(
-    name="pipeflow_report_submit",
-    annotations=_ANNOTATIONS["pipeflow_report_submit"],
-)
-async def _report_submit(
-    pipeline_id: str,
-    report_type: str,
-    payload: dict[str, Any],
-    stage_id: str | None = None,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> ReportSubmitResponse:
-    if ctx:
-        await ctx.info(
-            f"pipeflow_report_submit pipeline_id={pipeline_id} "
-            f"report_type={report_type}"
-        )
-    try:
-        async with _stack.instrument("pipeflow_report_submit", ctx):
-            return cast(
-                ReportSubmitResponse,
-                report_tools.report_submit(
-                    pipeline_id=pipeline_id,
-                    report_type=report_type,
-                    payload=payload,
-                    stage_id=stage_id,
-                    db_path=db_path(),
-                ),
-            )
-    except Exception as e:
-        if ctx:
-            await ctx.error(f"pipeflow_report_submit failed: {e}")
-        raise
-
-
-@mcp.tool(
-    name="pipeflow_report_list",
-    annotations=_ANNOTATIONS["pipeflow_report_list"],
-)
-async def _report_list(
-    pipeline_id: str,
-    stage_id: str | None = None,
-    iteration_num: int | None = None,
-    report_type: str | None = None,
-    cursor: str | None = None,
-    limit: int = 50,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> ReportListResponse:
-    if ctx:
-        await ctx.info(f"pipeflow_report_list pipeline_id={pipeline_id}")
-    async with _stack.instrument("pipeflow_report_list", ctx):
-        return cast(
-            ReportListResponse,
-            report_tools.report_list(
-                pipeline_id=pipeline_id,
-                stage_id=stage_id,
-                iteration_num=iteration_num,
-                report_type=report_type,
-                cursor=cursor,
-                limit=limit,
-                db_path=db_path(),
-            ),
-        )
-
-
-
-
-
-@mcp.tool(
-    name="pipeflow_health",
-    annotations=_ANNOTATIONS["pipeflow_health"],
-)
-async def _health(
-    deep: bool = False,
-    ctx: Context[Any, Any, Any] | None = None,
-) -> HealthView:
-    if ctx:
-        await ctx.debug(f"pipeflow_health: checking liveness deep={deep}")
-    async with _stack.instrument("pipeflow_health", ctx):
-        return cast(
-            HealthView,
-            health_tools.health(db_path=db_path(), deep=deep),
-        )
+# ── Server infrastructure ──────────────────────────────────────────────
 
 
 def _assert_tool_registration(view_enabled: bool = False) -> None:
@@ -639,14 +264,11 @@ def main() -> None:
     # v0.4.0: load enabled modules and wire the hook bus.
     from pipeflow_mcp.modules.hooks import HookBus
     from pipeflow_mcp.modules.loader import load_modules
-    from pipeflow_mcp.orchestration import advance as _advance
-    from pipeflow_mcp.orchestration import reports as _reports
 
     _hook_bus = HookBus()
     _modules = load_modules(enabled_modules(), _hook_bus, mcp)
     if _modules:
-        _advance._hook_bus = _hook_bus
-        _reports._hook_bus = _hook_bus
+        hook_bus_var.set(_hook_bus)
 
     _assert_tool_registration(view_enabled=("view" in _modules))
     mcp.run(transport="stdio")

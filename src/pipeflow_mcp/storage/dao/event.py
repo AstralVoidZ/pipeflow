@@ -1,6 +1,7 @@
 """Event DAO: append / list_paginated / count / count_by_action (v3.2 §3.1, §3.4).
 
 v0.4.0: reads from unified `entries` table (`entry_type != 'annotation'`).
+v0.5.0: filter expanded to exclude both annotation and report entries.
 Interface unchanged — callers are unaware of the table merge.
 """
 
@@ -11,6 +12,10 @@ import sqlite3
 from typing import Any
 
 from pipeflow_mcp.models import Event, EventType
+from pipeflow_mcp.storage.dao._validators import validate_json_dict
+
+# Entries that are NOT FSM events — excluded from event queries.
+_NON_EVENT_TYPES = ("annotation", "report")
 
 
 def append(conn: sqlite3.Connection, event: Event) -> int:
@@ -18,8 +23,8 @@ def append(conn: sqlite3.Connection, event: Event) -> int:
         """
         INSERT INTO entries (
             pipeline_id, stage_id, entry_type, action, from_state, to_state,
-            key, payload, reasoning, timestamp
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            key, iteration_num, report_type, payload, reasoning, timestamp, source
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             event.pipeline_id,
@@ -29,9 +34,12 @@ def append(conn: sqlite3.Connection, event: Event) -> int:
             event.from_state,
             event.to_state,
             event.key,
+            event.iteration_num,
+            event.report_type,
             json.dumps(event.payload) if event.payload is not None else None,
             event.reasoning,
             event.timestamp,
+            event.source,
         ),
     )
     rid = cur.lastrowid
@@ -49,8 +57,8 @@ def list_paginated(
     since: str | None = None,
     until: str | None = None,
 ) -> list[Event]:
-    where = ["pipeline_id = ?", "entry_type != 'annotation'"]
-    params: list[Any] = [pipeline_id]
+    where = [f"pipeline_id = ? AND entry_type NOT IN ({','.join('?' for _ in _NON_EVENT_TYPES)})"]
+    params: list[Any] = [pipeline_id, *_NON_EVENT_TYPES]
     if stage_id is not None:
         where.append("stage_id = ?")
         params.append(stage_id)
@@ -69,7 +77,8 @@ def list_paginated(
         params.append(until)
     sql = (
         "SELECT entry_id AS event_id, pipeline_id, stage_id, entry_type AS type, "
-        "action, from_state, to_state, key, payload, reasoning, timestamp "
+        "action, from_state, to_state, key, iteration_num, report_type, payload, "
+        "reasoning, timestamp, COALESCE(source, '') AS source "
         "FROM entries WHERE "
         + " AND ".join(where)
         + " ORDER BY entry_id ASC LIMIT ?"
@@ -87,8 +96,8 @@ def count(
     since: str | None = None,
     until: str | None = None,
 ) -> int:
-    where = ["pipeline_id = ?", "entry_type != 'annotation'"]
-    params: list[Any] = [pipeline_id]
+    where = [f"pipeline_id = ? AND entry_type NOT IN ({','.join('?' for _ in _NON_EVENT_TYPES)})"]
+    params: list[Any] = [pipeline_id, *_NON_EVENT_TYPES]
     if stage_id is not None:
         where.append("stage_id = ?")
         params.append(stage_id)
@@ -115,9 +124,10 @@ def count_by_action(
     action: str,
 ) -> int:
     row = conn.execute(
-        "SELECT COUNT(*) FROM entries "
-        "WHERE pipeline_id = ? AND stage_id = ? AND action = ? AND entry_type != 'annotation'",
-        (pipeline_id, stage_id, action),
+        f"SELECT COUNT(*) FROM entries "
+        f"WHERE pipeline_id = ? AND stage_id = ? AND action = ? "
+        f"AND entry_type NOT IN ({','.join('?' for _ in _NON_EVENT_TYPES)})",
+        (pipeline_id, stage_id, action, *_NON_EVENT_TYPES),
     ).fetchone()
     return int(row[0])
 
@@ -132,7 +142,10 @@ def _row_to_event(row: sqlite3.Row) -> Event:
         from_state=row["from_state"],
         to_state=row["to_state"],
         key=row["key"],
-        payload=json.loads(row["payload"]) if row["payload"] else None,
+        iteration_num=int(row["iteration_num"]) if row["iteration_num"] is not None else None,
+        report_type=row["report_type"],
+        payload=validate_json_dict(json.loads(row["payload"]), "payload") if row["payload"] else None,
         reasoning=row["reasoning"],
         timestamp=row["timestamp"],
+        source=row["source"],
     )

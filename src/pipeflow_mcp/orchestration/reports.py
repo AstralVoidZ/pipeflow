@@ -4,8 +4,7 @@
   `report_type` is routed through the JSON-Schema registry. The
   `iteration_num` is **auto-inherited** from `pipeline.metadata.iteration`
   and is NOT a parameter of this function (spec §"iteration_num not a
-  parameter"). Submitting emits exactly one `type='report'` event and
-  does **not** mutate FSM state.
+  parameter"). v0.5.0: single write to entries table (no dual-write).
 
 - `list_reports(...)` — paginated list with combined AND filters. The
   full `payload` is included on every row (vs the lightweight summary
@@ -17,24 +16,21 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from pipeflow_mcp.core.context import hook_bus_var
 from pipeflow_mcp.errors import (
     InvalidPathError,
     PipelineNotFound,
     StageNotFound,
 )
-from pipeflow_mcp.models import Event, EventType, Report
+from pipeflow_mcp.models import Report
 from pipeflow_mcp.orchestration.iteration_inherit import next_iteration
 from pipeflow_mcp.spec.result_validator import validate_payload
-from pipeflow_mcp.storage.dao import event as event_dao
 from pipeflow_mcp.storage.dao import pipeline as pipeline_dao
 from pipeflow_mcp.storage.dao import report as report_dao
 from pipeflow_mcp.storage.dao import stage as stage_dao
 from pipeflow_mcp.storage.db import connect, transaction
 
 __all__ = ["list_reports", "submit_report"]
-
-# Module-level hook bus — set by server.py at startup (v0.9.0 HOOK-1).
-_hook_bus: Any = None
 
 
 def submit_report(
@@ -44,9 +40,10 @@ def submit_report(
     payload: dict[str, Any],
     stage_id: str | None = None,
 ) -> Report:
-    """Insert a `reports` row + `events` row of type `report`.
+    """Insert a report entry into the unified entries table.
 
     `iteration_num` is auto-inherited; do not accept it as a parameter.
+    v0.5.0: single write — report_dao.insert() writes to entries directly.
     """
     if not isinstance(payload, dict):
         raise TypeError(f"payload must be a dict, got {type(payload).__name__}")
@@ -86,22 +83,6 @@ def submit_report(
             created_at=now,
         )
         rid = report_dao.insert(conn, report)
-        event_dao.append(
-            conn,
-            Event(
-                event_id=0,
-                pipeline_id=pipeline_id,
-                stage_id=stage_id,
-                type=EventType.REPORT,
-                action="submit",
-                from_state=None,
-                to_state=None,
-                key=report_type,
-                payload={"iteration_num": iter_num},
-                reasoning=None,
-                timestamp=now,
-            ),
-        )
         # Re-read so the returned Report has the real report_id.
         inserted = report_dao.get_by_id(conn, rid)
         assert inserted is not None
@@ -109,8 +90,9 @@ def submit_report(
     # — transaction committed, with block exited —
 
     # v0.9.0 HOOK-1: fire on_report_submit callbacks post-commit.
-    if _hook_bus is not None:
-        _hook_bus._fire_on_report_submit(
+    _hb = hook_bus_var.get()
+    if _hb is not None:
+        _hb._fire_on_report_submit(
             pipeline_id=pipeline_id,
             stage_id=stage_id,
             report_type=report_type,

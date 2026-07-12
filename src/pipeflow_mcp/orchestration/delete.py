@@ -43,5 +43,6 @@ def delete_pipeline(db_path: str, pipeline_id: str) -> None:
                 payload=None,
                 reasoning=None,
                 timestamp=now,
+                source="",
             ),
         )

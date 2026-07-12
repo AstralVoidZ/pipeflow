@@ -56,6 +56,7 @@ def reset_pipeline(db_path: str, pipeline_id: str) -> Pipeline:
                 payload=None,
                 reasoning=None,
                 timestamp=now,
+                source="",
             ),
         )
 

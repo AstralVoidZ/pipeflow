@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from pipeflow_mcp.core.time_budget import check_within_budget
 from pipeflow_mcp.orchestration import (
     advance_stage,
     append_stage,
@@ -29,6 +30,8 @@ from pipeflow_mcp.orchestration import (
 from pipeflow_mcp.orchestration import (
     get_snapshot as _get_snapshot,
 )
+from pipeflow_mcp.spec.readiness import build_readiness
+from pipeflow_mcp.spec.transitions import compute_transitions
 from pipeflow_mcp.tools._errors import resolve_db_path, to_tool_error
 from pipeflow_mcp.views import GetSnapshotResponse, GetStateResponse
 from pipeflow_mcp.views.create import CreateResponse
@@ -65,7 +68,7 @@ def create(
     pipeline_id = name if name else "<yaml>"
     logger.info("tool_call", extra={"tool": "pipeflow_create", "pipeline_id": pipeline_id})
     try:
-        p = create_pipeline(
+        result = create_pipeline(
             resolve_db_path(db_path),
             name,
             stages,
@@ -74,11 +77,27 @@ def create(
         )
     except Exception as e:  # noqa: BLE001 — thin wrapper translates
         raise to_tool_error(e) from e
+    p = result.pipeline
+    stage_records = result.stages
+    iteration_num = 0
+    meta_iter = p.metadata.get("iteration")
+    if isinstance(meta_iter, int):
+        iteration_num = meta_iter
     return CreateResponse.from_domain({
         "pipeline_id": p.pipeline_id,
         "name": p.name,
         "state": p.state.value,
         "created_at": p.created_at,
+        "stages": [
+            {
+                "stage_id": s.stage_id,
+                "name": s.name,
+                "state": s.state.value,
+                "ordinal": s.ordinal,
+                "iteration_num": iteration_num,
+            }
+            for s in stage_records
+        ],
     }).model_dump(mode="json")
 
 
@@ -90,9 +109,10 @@ def stage_append(
     """Append a stage to an existing pipeline."""
     logger.info("tool_call", extra={"tool": "pipeflow_stage_append", "pipeline_id": pipeline_id})
     try:
-        s = append_stage(resolve_db_path(db_path), pipeline_id, stage)
+        result = append_stage(resolve_db_path(db_path), pipeline_id, stage)
     except Exception as e:  # noqa: BLE001
         raise to_tool_error(e) from e
+    s = result.stage
     return StageAppendResponse.from_domain({
         "stage_id": s.stage_id,
         "pipeline_id": s.pipeline_id,
@@ -120,9 +140,10 @@ def stage_advance(
             "stage_id": stage_id,
         },
     )
+    db = resolve_db_path(db_path)
     try:
         s = advance_stage(
-            resolve_db_path(db_path),
+            db,
             pipeline_id,
             stage_id,
             action,
@@ -132,36 +153,66 @@ def stage_advance(
         )
     except Exception as e:  # noqa: BLE001
         raise to_tool_error(e) from e
-    return StageAdvanceResponse.from_domain({
-        "stage_id": s.stage_id,
-        "pipeline_id": s.pipeline_id,
-        "state": s.state.value,
-        "ordinal": s.ordinal,
-        "result": s.result,
-        "error": s.error,
-        "started_at": s.started_at,
-        "completed_at": s.completed_at,
-    }).model_dump(mode="json")
+    # Fetch the full pipeline state to compute transitions
+    detail = get_pipeline_state(db, pipeline_id)
+    all_stage_details = detail.stages
+    stage_detail = next((sd for sd in all_stage_details if sd.stage_id == stage_id), None)
+    transitions: list[dict[str, Any]] = []
+    if stage_detail is not None:
+        readiness_result = build_readiness(all_stage_details, pipeline_id)
+        readiness_map = _extract_readiness_map(readiness_result, stage_id)
+        time_budget_ok = check_within_budget(detail.metadata)
+        transitions = compute_transitions(
+            stage_detail, all_stage_details,
+            stage_detail.retry_remaining, time_budget_ok, readiness_map,
+        )
+    return StageAdvanceResponse.from_domain(s, transitions=transitions).model_dump(mode="json", by_alias=True)
 
 
 def get_state(pipeline_id: str, db_path: str | None = None) -> dict[str, Any]:
     """Return the get-state payload (typed view, materialized as dict)."""
     logger.info("tool_call", extra={"tool": "pipeflow_get_state", "pipeline_id": pipeline_id})
+    db = resolve_db_path(db_path)
     try:
-        summary = get_pipeline_state(resolve_db_path(db_path), pipeline_id)
+        detail = get_pipeline_state(db, pipeline_id)
     except Exception as e:  # noqa: BLE001
         raise to_tool_error(e) from e
-    return GetStateResponse.from_domain(summary).model_dump(mode="json")
+    # Compute _transitions for each stage
+    readiness_result = build_readiness(detail.stages, pipeline_id)
+    time_budget_ok = check_within_budget(detail.metadata)
+    transitions_map: dict[str, list[dict[str, Any]]] = {}
+    for s in detail.stages:
+        readiness_map = _extract_readiness_map(readiness_result, s.stage_id)
+        transitions_map[s.stage_id] = compute_transitions(
+            s, detail.stages, s.retry_remaining, time_budget_ok, readiness_map,
+        )
+    return GetStateResponse.from_domain(detail, transitions_map=transitions_map).model_dump(mode="json", by_alias=True)
 
 
 def get_snapshot(pipeline_id: str, db_path: str | None = None) -> dict[str, Any]:
     """Return the snapshot view (typed view, materialized as dict)."""
     logger.info("tool_call", extra={"tool": "pipeflow_get_snapshot", "pipeline_id": pipeline_id})
+    db = resolve_db_path(db_path)
     try:
-        snapshot = _get_snapshot(resolve_db_path(db_path), pipeline_id)
+        snapshot = _get_snapshot(db, pipeline_id)
     except Exception as e:  # noqa: BLE001
         raise to_tool_error(e) from e
-    return GetSnapshotResponse.from_domain(snapshot).model_dump(mode="json")
+    # Inject _transitions into each stage in the snapshot
+    detail = get_pipeline_state(db, pipeline_id)
+    readiness_result = build_readiness(detail.stages, pipeline_id)
+    time_budget_ok = check_within_budget(detail.metadata)
+    for sd in snapshot.get("stages", []):
+        sid = sd.get("stage_id", "")
+        stage_detail = next((s for s in detail.stages if s.stage_id == sid), None)
+        if stage_detail is None:
+            sd["_transitions"] = []
+            continue
+        readiness_map = _extract_readiness_map(readiness_result, sid)
+        sd["_transitions"] = compute_transitions(
+            stage_detail, detail.stages,
+            stage_detail.retry_remaining, time_budget_ok, readiness_map,
+        )
+    return GetSnapshotResponse.from_domain(snapshot).model_dump(mode="json", by_alias=True)
 
 
 def reset(pipeline_id: str, db_path: str | None = None) -> dict[str, Any]:
@@ -185,3 +236,14 @@ def delete(pipeline_id: str, db_path: str | None = None) -> None:
         delete_pipeline(resolve_db_path(db_path), pipeline_id)
     except Exception as e:  # noqa: BLE001
         raise to_tool_error(e) from e
+
+
+def _extract_readiness_map(
+    readiness_result: dict[str, Any], stage_id: str,
+) -> dict[str, bool]:
+    """Extract field->ready mapping for a single stage from build_readiness output."""
+    info = readiness_result.get("stages", {}).get(stage_id, {})
+    return {
+        fname: detail["ready"]
+        for fname, detail in info.get("inputs", {}).items()
+    }

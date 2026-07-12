@@ -78,6 +78,7 @@ def upsert_annotation(
                 payload={"reasoning": reasoning} if reasoning else None,
                 reasoning=reasoning,
                 timestamp=now,
+                source="",
             ),
         )
         return AnnotationSummary(

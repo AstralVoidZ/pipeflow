@@ -30,3 +30,7 @@ jobs:
 
       - name: Test (pytest + coverage)
         run: uv run pytest tests/ -q --cov=pipeflow_mcp --cov-fail-under=85 --cov-report=term
+        # Note: bench and agent e2e tests (tests/e2e/bench/, tests/e2e/agent/)
+        # require LLM access and are NOT run in CI. Run locally:
+        #   make e2e-bench       # bench capability matrix (opencode + LLM)
+        #   make e2e-agent TASK=<name>  # agent workflow test (opencode + LLM)

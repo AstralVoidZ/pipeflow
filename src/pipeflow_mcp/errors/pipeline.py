@@ -34,7 +34,10 @@ class StageNotFound(PipelineError):
     def __init__(self, stage_id: str, pipeline_id: str) -> None:
         self.stage_id = stage_id
         self.pipeline_id = pipeline_id
-        super().__init__(f"stage {stage_id} not found in pipeline {pipeline_id}")
+        super().__init__(
+            f"stage {stage_id!r} not found in pipeline {pipeline_id}. "
+            f"Use pipeflow_get_state to list valid stage_id values (UUIDs, not names)."
+        )
 
 
 class AnnotationNotFound(PipelineError):
@@ -105,6 +108,14 @@ class AppendInputInvalid(PipelineError):
     def __init__(self, errors: list[str]) -> None:
         self.errors = errors
         super().__init__("; ".join(errors) if errors else "append input invalid")
+
+
+class AdvanceInputInvalid(PipelineError):
+    """`advance_stage` input invalid (e.g., result= on non-complete action)."""
+
+    def __init__(self, errors: list[str]) -> None:
+        self.errors = errors
+        super().__init__("; ".join(errors) if errors else "advance input invalid")
 
 
 class AnnotationInputInvalid(PipelineError):

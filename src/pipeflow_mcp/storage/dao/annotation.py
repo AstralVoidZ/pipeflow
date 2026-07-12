@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pipeflow_mcp.models import Annotation, AnnotationSummary
+from pipeflow_mcp.storage.dao._validators import validate_json_dict
 
 
 def upsert(
@@ -141,7 +142,7 @@ def _row_to_annotation(row: sqlite3.Row) -> Annotation:
         pipeline_id=row["pipeline_id"],
         stage_id=row["stage_id"],
         key=row["key"],
-        data=json.loads(row["data"]) if row["data"] else {},
+        data=validate_json_dict(json.loads(row["data"]), "data") if row["data"] else {},
         reasoning=row["reasoning"],
         created_at=row["created_at"],
     )

@@ -9,7 +9,7 @@ import argparse
 import os
 import sys
 
-from pipeflow_mcp.config import configure_logging
+from pipeflow_mcp.config import _validate_path, configure_logging
 from pipeflow_mcp.server import main
 
 
@@ -33,8 +33,10 @@ def run() -> None:
     args, _ = parser.parse_known_args(sys.argv[1:])
 
     if args.db_path:
+        _validate_path(args.db_path, "--db-path")
         os.environ["PIPEFLOW_DB_PATH"] = args.db_path
     if args.export_dir:
+        _validate_path(args.export_dir, "--export-dir")
         os.environ["PIPEFLOW_EXPORT_DIR"] = args.export_dir
 
     configure_logging()

@@ -1,18 +1,18 @@
 # pipeflow-mcp development shortcuts
 
-.PHONY: test unit integration wire e2e agent-test lint typecheck
+.PHONY: test unit integration wire e2e agent-test lint typecheck verify build deploy e2e-wire e2e-bench e2e-agent
 
 test:
-	pytest tests/ -v --cov=pipeflow_mcp
+	uv run pytest tests/ -v --cov=pipeflow_mcp
 
 unit:
-	pytest tests/unit/ -v
+	uv run pytest tests/unit/ -v
 
 integration:
-	pytest tests/integration/ -v
+	uv run pytest tests/integration/ -v
 
 wire:
-	pytest tests/e2e/wire/ -v
+	uv run pytest tests/e2e/wire/ -v
 
 e2e: wire
 
@@ -21,7 +21,28 @@ agent-test:
 	cd tests/e2e/agent && $(MAKE) run-task TASK=$(TASK) $(if $(MODEL),MODEL=$(MODEL))
 
 lint:
-	ruff check src/pipeflow_mcp/ tests/
+	uv run ruff check src/pipeflow_mcp/ tests/
 
 typecheck:
-	mypy src/pipeflow_mcp/
+	uv run mypy src/pipeflow_mcp/
+
+# Build tooling (replaces build.sh)
+verify:
+	uv run python scripts/verify.py
+
+build:
+	uv run python scripts/build.py
+
+deploy:
+	uv run python scripts/deploy.py --target $(TARGET)
+
+# e2e layer targets
+e2e-wire:
+	uv run pytest tests/e2e/wire/ -v
+
+e2e-bench:
+	./tests/e2e/bench/run_bench.sh --all
+
+# Usage: make e2e-agent TASK=coverage-config
+e2e-agent:
+	./tests/e2e/agent/run_agent.sh $(TASK)
